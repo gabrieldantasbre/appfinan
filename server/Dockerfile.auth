@@ -1,0 +1,8 @@
+FROM node:24-bookworm-slim
+
+WORKDIR /app
+ENV FINAN_AUTH_HOST=0.0.0.0
+COPY server/finan-auth.mjs server/finan-auth-server.mjs ./server/
+COPY src/lib/auth-validation.ts ./src/lib/
+
+CMD ["node", "server/finan-auth.mjs"]
