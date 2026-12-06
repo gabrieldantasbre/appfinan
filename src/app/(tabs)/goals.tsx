@@ -8,40 +8,40 @@ import {
   Progress,
   Screen,
 } from "../../components/ui";
+import { PageHeading } from "../../components/PageHeading";
 import { useFinance } from "../../state/FinanceProvider";
 import { goalProgress } from "../../lib/investments";
-import { useTheme } from "../../theme";
+import { layout, useTheme } from "../../theme";
+import { useNavigationLayout } from "../../components/navigation-layout";
 
 export default function GoalsScreen() {
   const { colors, styles: s } = useTheme();
   const { data, money, portfolio } = useFinance();
+  const wide = useNavigationLayout().contentWidth >= 760;
   const saved = data.goals.reduce((total, goal) => total + goalProgress(data.investments, portfolio.vaultBalances, goal).savedCents, 0);
   const target = data.goals.reduce(
     (total, goal) => total + goal.targetCents,
     0,
   );
   return (
-    <Screen>
-      <View style={{ gap: 5 }}>
-        <Text style={s.title}>Planos que crescem.</Text>
-        <Text style={s.subtitle}>Seu próximo passo começa com uma meta.</Text>
-      </View>
+    <Screen maxWidth={1040}>
+      <PageHeading title="Metas" subtitle="Acompanhe o valor reservado para cada objetivo."
+        actions={<Button title="Criar uma meta" icon="add" onPress={() => router.push("/goal")} />} />
       <View
         style={[
           s.card,
           {
-            backgroundColor: colors.navy,
-            borderColor: colors.navy,
+            backgroundColor: colors.softGreen,
             padding: 24,
             gap: 17,
           },
         ]}
       >
         <View style={s.between}>
-          <Text style={{ fontSize: 14, color: "#BED8CF" }}>
+          <Text style={{ fontSize: 14, color: colors.muted }}>
             Total reservado nas metas
           </Text>
-          <Icon name="sparkles-outline" color="#B9EACD" />
+          <Icon name="sparkles-outline" color={colors.green} />
         </View>
         <Text
           style={[
@@ -49,7 +49,7 @@ export default function GoalsScreen() {
             {
               fontSize: 34,
               fontWeight: "700",
-              color: "#FFFFFF",
+              color: colors.ink,
               letterSpacing: -1,
             },
           ]}
@@ -58,22 +58,23 @@ export default function GoalsScreen() {
         </Text>
         <Progress
           value={target ? saved / target : 0}
-          color="#A5E8BE"
-          background="#2C574D"
+          color={colors.green}
+          background={colors.line}
         />
-        <Text style={{ fontSize: 14, color: "#BED8CF" }}>
+        <Text style={{ fontSize: 14, color: colors.muted }}>
           {target
             ? `de ${money(target)} planejados`
             : "Cada pequeno valor pode ser um começo."}
         </Text>
       </View>
-      <Button
-        title="Criar uma meta"
-        icon="add"
-        onPress={() => router.push("/goal")}
-      />
       {data.goals.length ? (
-        data.goals.map((goal) => <GoalCard key={goal.id} goal={goal} />)
+        <View style={{ flexDirection: wide ? "row" : "column", flexWrap: wide ? "wrap" : "nowrap", gap: layout.gap }}>
+          {data.goals.map((goal) => (
+            <View key={goal.id} style={wide ? { width: "48%", flexGrow: 1, maxWidth: "50%" } : undefined}>
+              <GoalCard goal={goal} />
+            </View>
+          ))}
+        </View>
       ) : (
         <EmptyState
           icon="flag-outline"

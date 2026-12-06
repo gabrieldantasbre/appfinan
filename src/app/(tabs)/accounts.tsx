@@ -12,14 +12,14 @@ export default function AccountsScreen() {
   const newAccount = () => router.push("/account");
 
   return (
-    <LedgerScreen title="Contas">
-      <View style={d.panel}>
+    <LedgerScreen title="Contas" subtitle="Saldos e contas cadastradas.">
+      <View style={[d.panel, { backgroundColor: c.softGreen }]}>
         <View style={d.between}>
           <View style={{ gap: 5, flexShrink: 1 }}>
             <Text style={d.label}>Saldo geral · hoje</Text>
             <Text style={[d.title, d.number]}>{money(totalBalance)}</Text>
           </View>
-          <LedgerButton title="Nova conta" icon="add" onPress={newAccount} />
+          <LedgerButton title="Nova conta" icon="add" outline onPress={newAccount} />
         </View>
         <Text style={d.muted}>{count} {count === 1 ? "conta cadastrada" : "contas cadastradas"}</Text>
       </View>

@@ -13,6 +13,7 @@ import { moneyInput, parseMoney } from "../../lib/finance";
 import { canImportLegacy, isEmptyProfile } from "../../lib/storage";
 import { useAuth } from "../../state/AuthProvider";
 import { useFinance } from "../../state/FinanceProvider";
+import { PageHeading } from "../../components/PageHeading";
 import { useTheme } from "../../theme";
 import type { FinanceData } from "../../types";
 
@@ -104,8 +105,8 @@ export default function ProfileScreen() {
   }
 
   return (
-    <Screen>
-      <Text accessibilityRole="header" style={s.title}>Perfil</Text>
+    <Screen maxWidth={860}>
+      <PageHeading title="Perfil" subtitle="Dados pessoais, salário automático e privacidade." />
       {session ? (
         <View style={s.card}>
           <View style={s.row}>
@@ -164,7 +165,7 @@ export default function ProfileScreen() {
             {[{ id: null, name: "Sem conta" }, ...data.accounts].map((account) => (
               <Pressable key={account.id ?? "none"} accessibilityRole="button" accessibilityState={{ selected: salaryAccountId === account.id }}
                 onPress={() => setDraft({ ...activeDraft, salaryAccountId: account.id })} style={[s.pill, salaryAccountId === account.id && s.pillActive]}>
-                <Text style={[s.body, { color: salaryAccountId === account.id ? "#FFFFFF" : colors.muted }]}>{account.name}</Text>
+                <Text style={[s.body, { color: salaryAccountId === account.id ? colors.onPrimary : colors.muted }]}>{account.name}</Text>
               </Pressable>
             ))}
           </View>

@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { Fragment, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { LedgerError, LedgerScreen, useLedgerTheme } from "../../components/ledger-ui";
+import { PageHeading } from "../../components/PageHeading";
 import { CategoryBadge, Icon, type IconName } from "../../components/ui";
 import { categoryIcons, categoryLabel, isCategoryArchived, type Category, type CategoryType } from "../../lib/categories";
 import { useFinance } from "../../state/FinanceProvider";
@@ -55,9 +56,7 @@ export default function CategoriesScreen() {
 
   return (
     <LedgerScreen>
-      <View style={[d.panel, { padding: compact ? 14 : 26, gap: 20 }]}>
-        <View style={d.between}>
-          <Text accessibilityRole="header" style={d.title}>Categorias</Text>
+      <PageHeading title="Categorias" subtitle="Organize receitas e despesas por tipo." actions={
           <Pressable accessibilityRole="button" accessibilityLabel={createLabel}
             onPress={() => router.push({ pathname: "/category", params: { type } })}
             style={({ pressed }) => [d.row, styles.create, { backgroundColor: c.softGreen, opacity: pressed ? 0.7 : 1 }]}>
@@ -66,7 +65,8 @@ export default function CategoriesScreen() {
               {createLabel}
             </Text>
           </Pressable>
-        </View>
+      } />
+      <View style={[d.panel, { padding: compact ? 14 : 22 }]}>
         <View>
           <View accessibilityRole="tablist" style={styles.tabs}>
             {tabs.map((tab) => (

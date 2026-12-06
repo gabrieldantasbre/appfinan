@@ -14,7 +14,7 @@ export default function TabLayout() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const [panel, setPanel] = useState<"closed" | "open" | "wide" | "minimized">("closed");
-  const inAssistant = pathname === "/assistant";
+  const showLauncher = pathname !== "/assistant" && pathname !== "/reports";
   const panelVisible = panel === "open" || panel === "wide";
 
   function showAssistant(view: "chat" | "guides") {
@@ -37,7 +37,7 @@ export default function TabLayout() {
           <Tabs.Screen key={name} name={name} options={{ title }} />
         ))}
       </Tabs>
-      {desktop && !inAssistant && (
+      {desktop && showLauncher && (
         <>
           {!panelVisible && (
             <View style={[styles.launcher, { right: insets.right + 22, bottom: insets.bottom + 20 }]}>
@@ -63,6 +63,10 @@ export default function TabLayout() {
                 onClose={() => setPanel("closed")}
                 onFullScreen={() => showAssistant("chat")}
                 onGuides={() => showAssistant("guides")}
+                onReports={() => {
+                  setPanel("closed");
+                  router.navigate({ pathname: "/reports", params: { view: "ai" } });
+                }}
               />
             </View>
           )}

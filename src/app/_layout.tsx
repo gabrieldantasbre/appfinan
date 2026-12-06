@@ -8,6 +8,7 @@ import { Button } from "../components/ui";
 import { AuthProvider, useAuth } from "../state/AuthProvider";
 import { FinanceProvider, useFinance } from "../state/FinanceProvider";
 import { FinanAIProvider } from "../state/FinanAIProvider";
+import { RemindersProvider } from "../state/RemindersProvider";
 import { ThemeProvider, useTheme } from "../theme";
 
 export { ErrorBoundary } from "expo-router";
@@ -84,7 +85,7 @@ function ScopedFinances() {
   const profileId = session?.user.id;
   return (
     <FinanceProvider key={profileId ?? (enabled ? "guest" : "local")} profileId={profileId} enabled={!enabled || Boolean(profileId)}>
-      <FinanAIProvider><ThemedApp /></FinanAIProvider>
+      <FinanAIProvider><RemindersProvider><ThemedApp /></RemindersProvider></FinanAIProvider>
     </FinanceProvider>
   );
 }

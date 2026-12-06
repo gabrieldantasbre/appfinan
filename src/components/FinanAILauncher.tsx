@@ -10,11 +10,11 @@ export function FinanAILauncher({ onPress, resume = false }: { onPress: () => vo
       accessibilityLabel={resume ? "Retomar Finan AI" : "Abrir Finan AI"}
       onPress={onPress}
       style={({ pressed }) => [styles.button, {
-        backgroundColor: c.navy, borderColor: c.green, opacity: pressed ? 0.8 : 1,
+        backgroundColor: pressed ? c.softGreen : c.surface, borderColor: c.line,
       }]}
     >
-      <Icon name="sparkles" color={c.mint} size={19} />
-      <Text style={[styles.label, { color: c.mint }]}>Finan AI</Text>
+      <Icon name="sparkles" color={c.green} size={19} />
+      <Text style={[styles.label, { color: c.green }]}>Finan AI</Text>
     </Pressable>
   );
 }

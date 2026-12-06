@@ -11,19 +11,21 @@ import { Icon } from "../components/ui";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, normalizeEmail, validNewPassword } from "../lib/auth-validation";
 import { currency } from "../lib/finance";
 import { useAuth } from "../state/AuthProvider";
+import { layout, themeColors } from "../theme";
 
 const chart = require("../../assets/login-balance.png");
 const googleMark = require("../../assets/google-mark.png");
 
+const light = themeColors.light;
 const colors = {
-  background: "#101713", text: "#F1F6F2", muted: "#A8BAAF", mint: "#91E4B4",
-  field: "#16221B", border: "#31463A", panel: "#1C3428",
-  chart: "#121F18", metric: "#203328", error: "#FFA79F",
+  background: light.background, text: light.ink, muted: light.muted, green: light.green,
+  field: light.surface, border: light.inputLine, panel: light.softGreen,
+  chart: light.surface, metric: light.inset, error: light.red,
 };
 
 const exampleMetrics = [
   { label: "Saldo total", cents: 485000, color: colors.text },
-  { label: "Receitas", cents: 609000, color: colors.mint },
+  { label: "Receitas", cents: 609000, color: colors.green },
   { label: "Despesas", cents: 124000, color: colors.error },
 ];
 
@@ -120,7 +122,7 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={styles.screen}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={[styles.layout, desktop && styles.desktopLayout]}>
@@ -141,7 +143,6 @@ export default function LoginScreen() {
                     </Pressable>
                   )}
                 </View>
-                {!desktop && <Text style={[styles.kicker, styles.mobileKicker]}>SUAS FINANÇAS, SUAS ESCOLHAS.</Text>}
                 <View style={[styles.intro, desktop && styles.desktopIntro]}>
                   <Text accessibilityRole="header" style={[styles.title, desktop && styles.desktopTitle]}>
                     {heading}
@@ -162,8 +163,8 @@ export default function LoginScreen() {
                       <Icon name="mail-outline" size={20} color={colors.muted} />
                       <TextInput ref={emailInput} accessibilityLabel="E-mail" value={email}
                         onChangeText={(value) => { setEmail(value); setFeedback(null); }}
-                        placeholder="Seu e-mail" placeholderTextColor={colors.muted} selectionColor={colors.mint}
-                        keyboardType="email-address" keyboardAppearance="dark" autoCapitalize="none" autoComplete={auth.enabled ? "email" : "off"}
+                        placeholder="Seu e-mail" placeholderTextColor={colors.muted} selectionColor={colors.green}
+                        keyboardType="email-address" keyboardAppearance="light" autoCapitalize="none" autoComplete={auth.enabled ? "email" : "off"}
                         editable={!busy}
                         autoCorrect={false} maxLength={254} returnKeyType="next" submitBehavior="submit"
                         onFocus={() => setFocusedField("email")} onBlur={() => setFocusedField(null)}
@@ -188,8 +189,8 @@ export default function LoginScreen() {
                       <TextInput ref={passwordInput} accessibilityLabel="Senha" value={password}
                         onChangeText={(value) => { setPassword(value); setFeedback(null); }}
                         placeholder={mode === "login" ? "Digite sua senha" : `Pelo menos ${MIN_PASSWORD_LENGTH} caracteres`}
-                        placeholderTextColor={colors.muted} selectionColor={colors.mint}
-                        secureTextEntry={!showPassword} keyboardAppearance="dark" autoCapitalize="none"
+                        placeholderTextColor={colors.muted} selectionColor={colors.green}
+                        secureTextEntry={!showPassword} keyboardAppearance="light" autoCapitalize="none"
                         autoComplete={!auth.enabled ? "off" : mode === "login" ? "current-password" : "new-password"} editable={!busy}
                         onFocus={() => setFocusedField("password")} onBlur={() => setFocusedField(null)}
                         autoCorrect={false} maxLength={MAX_PASSWORD_LENGTH} returnKeyType="go" onSubmitEditing={() => void submit()} style={styles.input} />
@@ -336,34 +337,33 @@ const styles = StyleSheet.create({
   iconButton: { width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   brand: { flexDirection: "row", gap: 12, alignItems: "center" },
   brandName: { color: colors.text, fontSize: 36, lineHeight: 44, fontWeight: "700", letterSpacing: -0.8 },
-  kicker: { color: colors.mint, fontSize: 12, lineHeight: 17, fontWeight: "700" },
-  mobileKicker: { fontSize: 11, marginTop: 18 },
-  intro: { gap: 5, marginTop: 13 },
-  desktopIntro: { marginTop: 53 },
-  title: { color: colors.text, fontSize: 30, lineHeight: 37, fontWeight: "700", letterSpacing: -0.5 },
+  kicker: { color: colors.green, fontSize: 12, lineHeight: 17, fontWeight: "700" },
+  intro: { gap: 5, marginTop: 24 },
+  desktopIntro: { marginTop: 38 },
+  title: { color: colors.text, fontSize: 32, lineHeight: 39, fontWeight: "800", letterSpacing: -1.1 },
   desktopTitle: { fontSize: 36, lineHeight: 43 },
   subtitle: { color: colors.muted, fontSize: 15, lineHeight: 22 },
   form: { marginTop: 26, gap: 12 },
   fieldGroup: { gap: 7 },
   label: { color: colors.text, fontSize: 14, lineHeight: 19, fontWeight: "600" },
-  inputShell: { minHeight: 55, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, borderWidth: 1, borderRadius: 13, borderColor: colors.border, backgroundColor: colors.field },
+  inputShell: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, borderWidth: 1, borderRadius: layout.controlRadius, borderColor: colors.border, backgroundColor: colors.field },
   passwordShell: { paddingRight: 3 },
-  focused: { borderColor: colors.mint },
+  focused: { borderColor: colors.green },
   invalid: { borderColor: colors.error },
   input: { flex: 1, minWidth: 0, minHeight: 49, fontSize: 15, color: colors.text },
   options: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", marginTop: -10, marginBottom: -5, columnGap: 5 },
   remember: { flexDirection: "row", gap: 8, alignItems: "center", minHeight: 44 },
   checkbox: { width: 19, height: 19, borderRadius: 4, borderWidth: 1, borderColor: colors.muted, alignItems: "center", justifyContent: "center" },
-  checkboxOn: { backgroundColor: colors.mint, borderColor: colors.mint },
+  checkboxOn: { backgroundColor: colors.green, borderColor: colors.green },
   textButton: { minHeight: 44, justifyContent: "center" },
   centeredAction: { alignItems: "center", marginTop: 8 },
   smallMuted: { color: colors.muted, fontSize: 12, lineHeight: 17 },
-  smallLink: { color: colors.mint, fontSize: 12, lineHeight: 17, fontWeight: "700" },
-  link: { color: colors.mint, fontSize: 14, lineHeight: 19, fontWeight: "700" },
+  smallLink: { color: colors.green, fontSize: 12, lineHeight: 17, fontWeight: "700" },
+  link: { color: colors.green, fontSize: 14, lineHeight: 19, fontWeight: "700" },
   feedback: { color: colors.muted, fontSize: 13, lineHeight: 19, padding: 10, borderRadius: 10, backgroundColor: colors.field },
   fieldError: { color: colors.error },
-  recoverySecret: { color: colors.mint, padding: 16, backgroundColor: colors.field, borderRadius: 12, fontSize: 16, lineHeight: 24 },
-  primaryButton: { minHeight: 54, position: "relative", paddingHorizontal: 44, paddingVertical: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.mint, borderRadius: 13 },
+  recoverySecret: { color: colors.green, padding: 16, backgroundColor: colors.field, borderRadius: 12, fontSize: 16, lineHeight: 24 },
+  primaryButton: { minHeight: 54, position: "relative", paddingHorizontal: 44, paddingVertical: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.green, borderRadius: 13 },
   primaryLabel: { color: colors.background, fontSize: 16, fontWeight: "700" },
   enterArrow: { position: "absolute", right: 16 },
   pressed: { opacity: 0.74 },
@@ -379,14 +379,14 @@ const styles = StyleSheet.create({
   footerLabel: { color: colors.muted, fontSize: 14, lineHeight: 20 },
   showcase: { width: "53.5%", position: "relative", overflow: "hidden", borderRadius: 28, backgroundColor: colors.panel, paddingHorizontal: 40, paddingTop: 36, paddingBottom: 30 },
   compactShowcase: { width: "52%", paddingHorizontal: 28, paddingTop: 28 },
-  orbit: { position: "absolute", borderWidth: 1, borderColor: "#36594A", borderRadius: 500 },
+  orbit: { position: "absolute", borderWidth: 1, borderColor: light.line, borderRadius: 500 },
   pitch: { marginTop: 60, gap: 8 },
   compactPitch: { marginTop: 42 },
   pitchTitle: { color: colors.text, fontSize: 54, lineHeight: 60, fontWeight: "700", letterSpacing: -0.6 },
   compactPitchTitle: { fontSize: 43, lineHeight: 50 },
-  pitchHighlight: { color: colors.mint },
+  pitchHighlight: { color: colors.green },
   pitchBody: { maxWidth: 408, color: colors.muted, fontSize: 16, lineHeight: 26, marginTop: 12 },
-  example: { borderRadius: 20, borderWidth: 1, borderColor: "#3B5747", backgroundColor: colors.chart, padding: 23, gap: 19, marginTop: 38 },
+  example: { borderRadius: 20, borderWidth: 1, borderColor: light.line, backgroundColor: colors.chart, padding: 23, gap: 19, marginTop: 38 },
   compactExample: { padding: 16, marginTop: 26 },
   exampleHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 },
   exampleNote: { color: colors.muted, fontSize: 11, lineHeight: 16 },

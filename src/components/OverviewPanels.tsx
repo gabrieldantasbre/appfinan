@@ -161,7 +161,7 @@ export function OverviewBudget({ expenses }: { expenses: number }) {
             <Text style={[d.heading, d.number]}>{money(expenses)}</Text>
             <Text style={d.muted}>de {money(budget)} no mês</Text>
           </View>
-          <Progress value={expenses / budget} color={color} />
+          {!data.settings.hideAmounts && <Progress value={expenses / budget} color={color} />}
           <Text style={[d.body, { color }]}>
             {remaining < 0 ? `${money(-remaining)} acima do limite` : `${money(remaining)} disponíveis`}
           </Text>

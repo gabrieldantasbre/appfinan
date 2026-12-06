@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoData, decodeData } from "../src/lib/finance.ts";
 import { answerReport, categoryReport, emptyReportFilters, reportGrants } from "../src/lib/finance-reports.ts";
+import { analysisShortcuts } from "../src/lib/finan-ai/analysis-shortcuts.ts";
 import { applyFinanAICommand } from "../src/lib/finan-ai/orchestrator.ts";
 
 const today = "2026-12-12";
@@ -78,4 +79,45 @@ test("consultas respeitam os escopos e atalhos do chat reaproveitam o pedido sem
   const next = send(granted, choices[1].text);
   assert.ok(next.finanAI.conversations[0].messages.at(-1).card.rows.length);
   assert.deepEqual(next.transactions, data.transactions);
+});
+
+test("chat e relatórios compartilham números, períodos e permissão de lançamentos nas novas análises", () => {
+  const data = fixture();
+  data.settings.monthlySalaryCents = 10000;
+  data.settings.salaryStartMonth = "2027-01";
+  data.transactions.push(
+    entry("Conta atrasada", "2026-12-09", 2000, { status: "pending" }),
+    entry("Conta que vence hoje", today, 4000, { status: "pending" }),
+    entry("Gasto pago após o corte", "2026-12-15", 1000),
+    entry("Gasto do mês anterior após o corte", "2026-11-20", 15000),
+    entry("Conta anterior", "2026-11-11", 9000, { status: "pending" }),
+  );
+  const now = new Date("2026-12-12T15:00:00.000Z");
+  const chatData = applyFinanAICommand(data, { type: "permissions", mode: "read", grants: ["transactions"] }, now, today);
+  for (const { id, question } of analysisShortcuts) {
+    const report = answerReport(data, permissions, { preset: id }, month, today);
+    const asked = answerReport(data, permissions, { question }, month, today);
+    assert.deepEqual(asked, report);
+    assert.equal(answerReport(data, { mode: "read", grants: ["reports"] }, { preset: id }, month, today).missingAccess, true);
+    const response = applyFinanAICommand(chatData, { type: "send", text: question, month }, now, today);
+    const last = response.finanAI.conversations[0].messages.at(-1);
+    assert.equal(last.permission, "transactions");
+    assert.deepEqual(last.card.rows, report.rows);
+    assert.deepEqual(response.transactions, data.transactions);
+  }
+  const changes = answerReport(data, permissions, { preset: "spending_changes" }, month, today);
+  assert.deepEqual(changes.chart.bars.map(({ cents, tone }) => [cents, tone]), [[8000, "red"], [-1500, "green"]]);
+  const relative = answerReport(data, permissions, { question: "Compare gastos por categoria com o mês passado" }, month, today);
+  assert.deepEqual(relative, changes);
+  const overdue = answerReport(data, permissions, { preset: "overdue_expenses" }, month, today);
+  assert.equal(overdue.rows[0].cents, 2000);
+  assert.equal(overdue.rows.length, 2);
+  const previous = answerReport(data, permissions, { question: "Quais contas estão vencidas em 2026-11?" }, month, today);
+  assert.equal(previous.rows[0].cents, 9000);
+  const projection = answerReport(data, permissions, { preset: "cash_flow_projection" }, month, today);
+  assert.deepEqual(projection.chart.bars.map(({ cents }) => cents), [23000, 10000, 7000]);
+  data.settings.monthlySalaryCents = 0;
+  const sparse = answerReport(data, permissions, { preset: "cash_flow_projection" }, month, today);
+  assert.ok(sparse.rows.some(({ label, value }) => label === "janeiro de 2027" && value === "Sem lançamentos"));
+  assert.deepEqual(sparse.chart.bars.map(({ cents }) => cents), [23000, -3000]);
 });

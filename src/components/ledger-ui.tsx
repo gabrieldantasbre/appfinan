@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import {
   ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps,
@@ -8,28 +8,30 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { getBank } from "../lib/accounts";
 import { monthLabel, shiftMonth } from "../lib/finance";
 import { useFinance } from "../state/FinanceProvider";
-import { themeColors, useTheme } from "../theme";
+import { layout, themeColors, useTheme } from "../theme";
 import type { BankAccount } from "../types";
 import { Icon, type IconName } from "./ui";
+import { PageHeading } from "./PageHeading";
+import { useNavigationLayout } from "./navigation-layout";
 
 function makeLedgerTheme(colors: typeof themeColors.light) {
   const c = { ...colors, text: colors.ink };
   const d = StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.background },
-    content: { width: "100%", maxWidth: 920, alignSelf: "center", padding: 20, paddingBottom: 36, gap: 22 },
-    panel: { padding: 20, borderRadius: 24, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line, gap: 20 },
+    content: { width: "100%", maxWidth: layout.pageWidth, alignSelf: "center", padding: layout.gutter, paddingTop: 20, paddingBottom: 36, gap: layout.gap },
+    panel: { padding: 18, borderRadius: layout.panelRadius, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line, gap: 16 },
     row: { flexDirection: "row", alignItems: "center", gap: 12 },
     between: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 },
     grow: { flex: 1, minWidth: 0 },
-    title: { fontSize: 27, lineHeight: 34, color: c.text, fontWeight: "700", letterSpacing: -0.6 },
-    heading: { fontSize: 20, lineHeight: 27, color: c.text, fontWeight: "600" },
+    title: { fontSize: 30, lineHeight: 37, color: c.text, fontWeight: "700", letterSpacing: -0.9 },
+    heading: { fontSize: 19, lineHeight: 26, color: c.text, fontWeight: "700", letterSpacing: -0.3 },
     body: { fontSize: 15, lineHeight: 22, color: c.text },
     muted: { fontSize: 13, lineHeight: 20, color: c.muted },
     label: { fontSize: 14, lineHeight: 20, fontWeight: "500", color: c.muted },
     number: { fontVariant: ["tabular-nums"] },
     divider: { height: 1, backgroundColor: c.line },
-    input: { borderWidth: 1, borderColor: c.inputLine, borderRadius: 13, minHeight: 54, paddingHorizontal: 14, paddingVertical: 14, fontSize: 15, color: c.text, backgroundColor: c.surface },
-    chip: { minHeight: 44, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: c.line, justifyContent: "center" },
+    input: { borderWidth: 1, borderColor: c.inputLine, borderRadius: layout.controlRadius, minHeight: 50, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: c.text, backgroundColor: c.inset },
+    chip: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: layout.controlRadius, borderWidth: 1, borderColor: c.line, justifyContent: "center", backgroundColor: c.surface },
     activeChip: { borderColor: c.green, backgroundColor: c.softGreen },
   });
   return { c, d };
@@ -42,26 +44,26 @@ export function useLedgerTheme() {
   return useTheme().dark ? dark : light;
 }
 
-export function LedgerScreen({ children, form = false, title, subtitle, onClose, maxWidth, gap = 22 }: {
+export function LedgerScreen({ children, form = false, title, subtitle, onClose, maxWidth, gap = layout.gap, scrollRef, contentRef }: {
   children: ReactNode; form?: boolean; title?: string; subtitle?: string; onClose?: () => void; maxWidth?: number; gap?: number;
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>; contentRef?: Ref<ComponentRef<typeof View>>;
 }) {
   const { c, d } = useLedgerTheme();
   const { demo, salaryError, refreshSalary } = useFinance();
+  const { desktop } = useNavigationLayout();
   return (
     <SafeAreaView style={d.screen} edges={form ? ["top", "bottom", "left", "right"] : ["top", "left", "right"]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[d.content, form && { maxWidth: 590 }, maxWidth !== undefined && { maxWidth }]}>
-          {demo && <Text style={[d.muted, { color: c.warning }]}>Demonstração · dados fictícios</Text>}
+        <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={[d.content,
+          desktop && { paddingHorizontal: layout.desktopGutter, paddingTop: 28 },
+          form && { maxWidth: layout.formWidth }, maxWidth !== undefined && { maxWidth }]}>
+          {demo && <Text style={[d.muted, { color: c.warning, backgroundColor: c.warningSurface, padding: 10,
+            borderRadius: layout.controlRadius }]}>Demonstração · dados fictícios</Text>}
           {salaryError && <LedgerButton title="Tentar atualizar salário novamente" onPress={() => void refreshSalary()} />}
-          <View style={form ? d.panel : { gap }}>
+          <View ref={contentRef} collapsable={contentRef ? false : undefined} style={form ? d.panel : { gap }}>
             {title && (
-              <View style={{ gap: 8 }}>
-                <View style={d.between}>
-                  <Text style={form ? d.heading : d.title}>{title}</Text>
-                  {form && <LedgerIconButton label="Fechar" icon="close" onPress={onClose ?? (() => router.back())} />}
-                </View>
-                {subtitle && <Text style={d.muted}>{subtitle}</Text>}
-              </View>
+              <PageHeading title={title} subtitle={subtitle} actions={form
+                ? <LedgerIconButton label="Fechar" icon="close" onPress={onClose ?? (() => router.back())} /> : undefined} />
             )}
             {children}
           </View>
@@ -91,8 +93,8 @@ export function LedgerButton({ title, onPress, icon, outline = false, disabled =
   const { c, d } = useLedgerTheme();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled || busy} onPress={onPress}
-      style={({ pressed }) => [{ minHeight: 49, borderRadius: 13, paddingHorizontal: 16, paddingVertical: 12,
-        borderWidth: 1, borderColor: outline ? c.green : "transparent", backgroundColor: outline ? "transparent" : c.primary,
+      style={({ pressed }) => [{ minHeight: 48, borderRadius: layout.controlRadius, paddingHorizontal: 14, paddingVertical: 10,
+        borderWidth: 1, borderColor: outline ? c.inputLine : "transparent", backgroundColor: outline ? c.surface : c.primary,
         alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8,
         opacity: disabled || busy ? 0.4 : pressed ? 0.7 : 1 }]}>
       {busy ? <ActivityIndicator color={outline ? c.green : c.onPrimary} /> : icon && <Icon name={icon} size={19} color={outline ? c.green : c.onPrimary} />}
@@ -107,8 +109,8 @@ export function LedgerIconButton({ label, icon, onPress, active = false, disable
   const { c } = useLedgerTheme();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled || busy} onPress={onPress}
-      style={({ pressed }) => ({ width: large ? 66 : 44, height: large ? 66 : 44, borderRadius: 40,
-        borderWidth: active ? 0 : 1, borderColor: c.line, backgroundColor: active ? c.primary : "transparent",
+      style={({ pressed }) => ({ width: large ? 66 : 44, height: large ? 66 : 44, borderRadius: layout.controlRadius,
+        borderWidth: active ? 0 : 1, borderColor: c.line, backgroundColor: active ? c.primary : c.surface,
         alignItems: "center", justifyContent: "center", opacity: disabled || busy ? 0.4 : pressed ? 0.6 : 1 })}>
       {busy ? <ActivityIndicator color={active ? c.onPrimary : c.text} /> : <Icon name={icon} size={large ? 35 : 21} color={active ? c.onPrimary : c.muted} />}
     </Pressable>
@@ -176,12 +178,17 @@ export function LedgerSelect({ label, value, options, onChange, placeholder = "S
 }
 
 export function LedgerMonthPicker() {
-  const { d } = useLedgerTheme();
+  const { c, d } = useLedgerTheme();
   const { month, setMonth } = useFinance();
+  const label = monthLabel(month);
   return (
-    <View style={[d.row, { justifyContent: "center" }]}>
+    <View style={[d.row, { justifyContent: "center", gap: 6, backgroundColor: c.surface,
+      borderWidth: 1, borderColor: c.line, borderRadius: layout.controlRadius }]}>
       <LedgerIconButton label="Mês anterior" icon="chevron-back" disabled={month <= "1900-01"} onPress={() => setMonth(shiftMonth(month, -1))} />
-      <Text style={[d.body, d.grow, { textAlign: "center", fontWeight: "600", textTransform: "capitalize" }]}>{monthLabel(month)}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit
+        style={[d.body, d.grow, { textAlign: "center", fontSize: 14, fontWeight: "600" }]}>
+        {label.charAt(0).toUpperCase() + label.slice(1)}
+      </Text>
       <LedgerIconButton label="Próximo mês" icon="chevron-forward" disabled={month >= "2100-12"} onPress={() => setMonth(shiftMonth(month, 1))} />
     </View>
   );

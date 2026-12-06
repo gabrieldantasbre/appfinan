@@ -127,7 +127,7 @@ export function AssistantGuides({ onBack }: { onBack: () => void }) {
       </View>
       <View style={[styles.columns, wide && { flexDirection: "row", alignItems: "flex-start" }]}>
         {month && priority && <View style={[styles.column, wide && d.grow]}>
-          <View style={[d.panel, styles.summary, { backgroundColor: c.navy, borderColor: c.navy }]}>
+          <View style={[d.panel, styles.summary, { backgroundColor: c.softGreen }]}>
             <Text accessibilityRole="header" style={[d.heading, styles.summaryValue]}>Orçamento do mês</Text>
             <View style={styles.metrics}>
               {[
@@ -136,12 +136,12 @@ export function AssistantGuides({ onBack }: { onBack: () => void }) {
                 { label: "Saldo previsto", cents: month.projectedCents },
               ].map(({ label, cents }) => (
                 <View key={label} style={styles.metric}>
-                  <Text style={[d.muted, styles.summaryLabel]}>{label}</Text>
+                  <Text style={d.muted}>{label}</Text>
                   <Text style={[d.body, d.number, styles.summaryValue]}>{money(cents)}</Text>
                 </View>
               ))}
             </View>
-            <Text style={[d.muted, styles.summaryLabel]}>
+            <Text style={d.muted}>
               Considera os lançamentos realizados e pendentes do mês.
             </Text>
           </View>
@@ -244,8 +244,7 @@ const styles = StyleSheet.create({
   columns: { gap: 20 },
   column: { gap: 14, minWidth: 0 },
   summary: { gap: 14 },
-  summaryLabel: { color: "#C5DED5" },
-  summaryValue: { color: "#FFFFFF", fontWeight: "700" },
+  summaryValue: { fontWeight: "700" },
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   metric: { flexGrow: 1, flexBasis: 88, gap: 2 },
   priority: { gap: 8 },

@@ -23,7 +23,9 @@ import {
   shiftMonth,
 } from "../lib/finance";
 import { useFinance } from "../state/FinanceProvider";
-import { useTheme } from "../theme";
+import { layout, useTheme } from "../theme";
+import { useNavigationLayout } from "./navigation-layout";
+import { PageHeading } from "./PageHeading";
 import type { Goal, Transaction } from "../types";
 
 export type IconName = ComponentProps<typeof Ionicons>["name"];
@@ -40,18 +42,22 @@ export function Icon({
   return <Ionicons name={name} size={size} color={color ?? colors.ink} />;
 }
 
-export function CategoryBadge({ icon, color, size = 40 }: { icon: IconName; color: string; size?: number }) {
+export function CategoryBadge({ icon, color, size = 40, subtle = false }: {
+  icon: IconName; color: string; size?: number; subtle?: boolean;
+}) {
+  const { colors } = useTheme();
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color,
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: subtle ? colors.softGreen : color,
       alignItems: "center", justifyContent: "center" }}>
-      <Icon name={icon} color="#FFFFFF" size={Math.round(size * 0.54)} />
+      <Icon name={icon} color={subtle ? colors.green : "#FFFFFF"} size={Math.round(size * 0.54)} />
     </View>
   );
 }
 
-export function Screen({ children }: { children: ReactNode }) {
+export function Screen({ children, maxWidth }: { children: ReactNode; maxWidth?: number }) {
   const { colors, styles: s } = useTheme();
   const { demo, exitDemo, salaryError, refreshSalary } = useFinance();
+  const { desktop } = useNavigationLayout();
   return (
     <SafeAreaView style={s.screen} edges={["top", "left", "right"]}>
       {demo && (
@@ -84,7 +90,8 @@ export function Screen({ children }: { children: ReactNode }) {
         </View>
       )}
       <ScrollView
-        contentContainerStyle={s.content}
+        contentContainerStyle={[s.content, desktop && { paddingHorizontal: layout.desktopGutter, paddingTop: 28 },
+          maxWidth !== undefined && { maxWidth }]}
         keyboardShouldPersistTaps="handled"
       >
         {salaryError && (
@@ -120,21 +127,12 @@ export function FormScreen({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={s.content}
         >
-          <View style={s.between}>
-            <Text style={s.sectionTitle}>Finan</Text>
-            <Pressable
-              style={s.iconButton}
-              accessibilityRole="button"
-              accessibilityLabel="Fechar"
-              onPress={() => router.back()}
-            >
+          <PageHeading title={title} subtitle={subtitle} actions={
+            <Pressable style={s.iconButton} accessibilityRole="button" accessibilityLabel="Fechar"
+              onPress={() => router.back()}>
               <Icon name="close" />
             </Pressable>
-          </View>
-          <View style={{ gap: 6 }}>
-            <Text style={s.title}>{title}</Text>
-            <Text style={s.subtitle}>{subtitle}</Text>
-          </View>
+          } />
           {demo && (
             <Text style={[s.label, { color: colors.warning }]}>
               Você está editando apenas os dados de demonstração.
@@ -236,7 +234,7 @@ export function SectionHeader({
   const { styles: s } = useTheme();
   return (
     <View style={s.between}>
-      <Text style={s.sectionTitle}>{title}</Text>
+      <Text accessibilityRole="header" style={s.sectionTitle}>{title}</Text>
       {action && (
         <Pressable
           accessibilityRole="button"
@@ -370,7 +368,7 @@ export function EmptyState({
       >
         <Icon name={icon} size={27} color={colors.green} />
       </View>
-      <Text style={[s.sectionTitle, { textAlign: "center" }]}>{title}</Text>
+      <Text accessibilityRole="header" style={[s.sectionTitle, { textAlign: "center" }]}>{title}</Text>
       <Text style={[s.subtitle, { textAlign: "center", maxWidth: 320 }]}>
         {description}
       </Text>
@@ -411,7 +409,7 @@ export function TransactionRow({ item }: { item: Transaction }) {
         { paddingVertical: 14, opacity: pressed ? 0.65 : 1 },
       ]}
     >
-      <CategoryBadge icon={category.icon} color={category.color} size={44} />
+      <CategoryBadge icon={category.icon} color={category.color} size={40} subtle />
       <View style={[s.grow, { gap: 4 }]}>
         <Text numberOfLines={1} style={[s.body, s.bold]}>
           {item.description}

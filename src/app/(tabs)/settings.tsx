@@ -1,12 +1,13 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Button, confirmAction, ErrorMessage, Field, Icon, Screen } from "../../components/ui";
 import { useNavigationLayout } from "../../components/navigation-layout";
+import { PageHeading } from "../../components/PageHeading";
 import { exportBackup, pickBackup } from "../../lib/backup";
 import { useAuth } from "../../state/AuthProvider";
 import { useFinance } from "../../state/FinanceProvider";
-import { useTheme } from "../../theme";
+import { layout, useTheme } from "../../theme";
 import type { FinanceData } from "../../types";
 
 type Preferences = Pick<FinanceData["settings"], "launchOrder" | "launchPeriod" | "dailyBalance">;
@@ -42,6 +43,7 @@ function PreferenceRow<T extends string | boolean>({ title, detail, options, val
 
 export default function SettingsScreen() {
   const { colors, styles: s } = useTheme();
+  const wide = useNavigationLayout().contentWidth >= 960;
   const { data, updateSettings, restore, recordBackupExport, demo, startDemo, exitDemo, clearMovements, eraseProfileData } = useFinance();
   const { session, deleteLoginAccount } = useAuth();
   const eraseLabel = session ? "Excluir conta por completo" : "Excluir perfil local por completo";
@@ -146,74 +148,90 @@ export default function SettingsScreen() {
   }
 
   return (
-    <Screen>
-      <Text accessibilityRole="header" style={s.title}>Configurações</Text>
-      <View style={[s.card, { gap: 0 }]}>
-        <View style={[s.row, { paddingBottom: 16 }]}>
-          <Icon name="options-outline" color={colors.green} />
-          <Text style={s.sectionTitle}>Preferências</Text>
+    <Screen maxWidth={1120}>
+      <PageHeading title="Configurações" subtitle="Preferências, aparência e backups." actions={
+        <Button title="Notificações no celular" icon="notifications-outline" secondary
+          onPress={() => router.navigate("/notifications")} />
+      } />
+      <ErrorMessage text={error} />
+      {message ? <Text accessibilityRole="alert" style={[s.body, { color: colors.green }]}>{message}</Text> : null}
+      <View style={[styles.columns, wide && styles.wide]}>
+        <View style={[styles.columns, wide && s.grow]}>
+          <View style={[s.card, { gap: 0 }]}>
+            <View style={[s.row, { paddingBottom: 16 }]}>
+              <Icon name="options-outline" color={colors.green} />
+              <Text style={s.sectionTitle}>Preferências</Text>
+            </View>
+            <PreferenceRow title="Ordenação dos seus lançamentos" detail="Escolha a ordem das datas na tela de Lançamentos."
+              options={[["asc", "Crescente"], ["desc", "Decrescente"]]} value={launchOrder}
+              onChange={(value) => setDraft({ ...draft, launchOrder: value })} disabled={busy} />
+            <PreferenceRow title="Período de navegação padrão" detail="Escolha o período exibido ao abrir Lançamentos."
+              options={[["day", "Diário"], ["week", "Semanal"], ["month", "Mensal"]]} value={launchPeriod}
+              onChange={(value) => setDraft({ ...draft, launchPeriod: value })} disabled={busy} />
+            <PreferenceRow title="Saldo diário" detail="Mostre o saldo ao final dos lançamentos de cada dia."
+              options={[[true, "Sim"], [false, "Não"]]} value={dailyBalance}
+              onChange={(value) => setDraft({ ...draft, dailyBalance: value })} disabled={busy} />
+            <Button title="Salvar alterações" icon="checkmark-outline" busy={busy} disabled={!dirty || themeBusy}
+              onPress={() => void runAction(async () => {
+                await updateSettings({ launchOrder, launchPeriod, dailyBalance });
+                setDraft({});
+              }, "Preferências salvas.")} />
+          </View>
         </View>
-        <PreferenceRow title="Ordenação dos seus lançamentos" detail="Escolha a ordem das datas na tela de Lançamentos."
-          options={[["asc", "Crescente"], ["desc", "Decrescente"]]} value={launchOrder}
-          onChange={(value) => setDraft({ ...draft, launchOrder: value })} disabled={busy} />
-        <PreferenceRow title="Período de navegação padrão" detail="Escolha o período exibido ao abrir Lançamentos."
-          options={[["day", "Diário"], ["week", "Semanal"], ["month", "Mensal"]]} value={launchPeriod}
-          onChange={(value) => setDraft({ ...draft, launchPeriod: value })} disabled={busy} />
-        <PreferenceRow title="Saldo diário" detail="Mostre o saldo ao final dos lançamentos de cada dia."
-          options={[[true, "Sim"], [false, "Não"]]} value={dailyBalance}
-          onChange={(value) => setDraft({ ...draft, dailyBalance: value })} disabled={busy} />
-      </View>
-      <View style={s.card}>
-        <View style={s.row}>
-          <Icon name="contrast-outline" color={colors.green} />
-          <Text style={s.sectionTitle}>Aparência</Text>
+        <View style={[styles.columns, wide && s.grow]}>
+          <View style={s.card}>
+            <View style={s.row}>
+              <Icon name="contrast-outline" color={colors.green} />
+              <Text style={s.sectionTitle}>Aparência</Text>
+            </View>
+            <View style={s.row}>
+              {([{ mode: "light", title: "Claro", icon: "sunny-outline" }, { mode: "dark", title: "Escuro", icon: "moon-outline" }] as const).map(({ mode, title, icon }) => {
+                const active = data.settings.theme === mode;
+                return (
+                  <Pressable key={mode} accessibilityRole="button" accessibilityState={{ selected: active }}
+                    disabled={themeBusy || busy} onPress={() => void changeTheme(mode)}
+                    style={[s.pill, s.row, s.grow, active && s.pillActive]}>
+                    <Icon name={icon} size={17} color={active ? colors.onPrimary : colors.muted} />
+                    <Text style={[s.body, { color: active ? colors.onPrimary : colors.ink }]}>{title}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <View style={s.card}>
+            <View style={s.row}>
+              <Icon name="folder-open-outline" color={colors.green} />
+              <Text style={s.sectionTitle}>Seus dados</Text>
+            </View>
+            <Text style={s.subtitle}>
+              Os registros financeiros são salvos neste aparelho.
+              Restaure um backup JSON deste app ou de uma versão anterior do Finan.
+            </Text>
+            <Text style={s.label}>
+              O arquivo de backup contém seus registros e não é criptografado.
+              Guarde em um local de sua confiança.
+            </Text>
+            <Button
+              title="Exportar backup"
+              icon="download-outline"
+              secondary
+              disabled={busy || demo}
+              onPress={() => void exportData()}
+            />
+            <Button
+              title="Restaurar backup"
+              icon="cloud-upload-outline"
+              secondary
+              disabled={busy || demo}
+              onPress={() => void importData()}
+            />
+            {demo && (
+              <Text style={s.label}>
+                Saia da demonstração para exportar ou restaurar seus dados.
+              </Text>
+            )}
+          </View>
         </View>
-        <View style={s.row}>
-          {([{ mode: "light", title: "Claro", icon: "sunny-outline" }, { mode: "dark", title: "Escuro", icon: "moon-outline" }] as const).map(({ mode, title, icon }) => {
-            const active = data.settings.theme === mode;
-            return (
-              <Pressable key={mode} accessibilityRole="button" accessibilityState={{ selected: active }}
-                disabled={themeBusy || busy} onPress={() => void changeTheme(mode)}
-                style={[s.pill, s.row, s.grow, active && s.pillActive]}>
-                <Icon name={icon} size={17} color={active ? colors.onPrimary : colors.muted} />
-                <Text style={[s.body, { color: active ? colors.onPrimary : colors.ink }]}>{title}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-      <View style={s.card}>
-        <View style={s.row}>
-          <Icon name="folder-open-outline" color={colors.green} />
-          <Text style={s.sectionTitle}>Seus dados</Text>
-        </View>
-        <Text style={s.subtitle}>
-          Os registros financeiros são salvos neste aparelho.
-          Restaure um backup JSON deste app ou de uma versão anterior do Finan.
-        </Text>
-        <Text style={s.label}>
-          O arquivo de backup contém seus registros e não é criptografado.
-          Guarde em um local de sua confiança.
-        </Text>
-        <Button
-          title="Exportar backup"
-          icon="download-outline"
-          secondary
-          disabled={busy || demo}
-          onPress={() => void exportData()}
-        />
-        <Button
-          title="Restaurar backup"
-          icon="cloud-upload-outline"
-          secondary
-          disabled={busy || demo}
-          onPress={() => void importData()}
-        />
-        {demo && (
-          <Text style={s.label}>
-            Saia da demonstração para exportar ou restaurar seus dados.
-          </Text>
-        )}
       </View>
       <View style={s.card}>
         <View style={s.row}>
@@ -233,9 +251,12 @@ export default function SettingsScreen() {
           }}
         />
       </View>
-      <View style={s.card}>
+      <View style={[s.card, { borderColor: colors.redLight }]}>
         <View style={{ gap: 5 }}>
-          <Text style={s.sectionTitle}>Começar do zero</Text>
+          <View style={s.row}>
+            <Icon name="trash-outline" color={colors.red} />
+            <Text style={s.sectionTitle}>Começar do zero</Text>
+          </View>
           <Text style={s.label}>Exclua as movimentações financeiras e preserve suas contas bancárias, cartões, categorias e tags.</Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Excluir minhas transações" disabled={busy || demo}
@@ -275,13 +296,11 @@ export default function SettingsScreen() {
         </View>
         {demo && <Text style={s.label}>Saia da demonstração para excluir dados pessoais.</Text>}
       </View>
-      <ErrorMessage text={error} />
-      {message ? <Text accessibilityRole="alert" style={[s.body, { color: colors.green }]}>{message}</Text> : null}
-      <Button title="Salvar alterações" icon="checkmark-outline" busy={busy} disabled={!dirty || themeBusy}
-        onPress={() => void runAction(async () => {
-          await updateSettings({ launchOrder, launchPeriod, dailyBalance });
-          setDraft({});
-        }, "Preferências salvas.")} />
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  columns: { gap: layout.gap, minWidth: 0 },
+  wide: { flexDirection: "row", alignItems: "flex-start" },
+});

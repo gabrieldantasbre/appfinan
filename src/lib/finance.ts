@@ -1,4 +1,4 @@
-import type { Appointment, CreditCard, FinanceData, InvestmentData, InvestmentOperation, LaunchOccurrence, LaunchPlan, Transaction, TransactionType } from "../types";
+import type { Appointment, CreditCard, FinanceData, InvestmentData, InvestmentOperation, LaunchOccurrence, LaunchPlan, ReminderPreferences, Transaction, TransactionType } from "../types";
 import { accountIcons, banks } from "./accounts.ts";
 import { isActivityArea, type ActivityRecord } from "./activity.ts";
 import { appointmentOccursOn, isAppointmentRepeat, isAppointmentTime } from "./appointments.ts";
@@ -14,6 +14,7 @@ export const MAX_CENTS = 99_999_999_999;
 export const MAX_OCCURRENCES = 360;
 export const MAX_BACKUP_SIZE = 20_000_000;
 const BACKUP_VERSION = 1;
+const defaultReminders: ReminderPreferences = { appointments: false, payments: false, appointmentMinutes: 30, paymentDays: 1 };
 export function newId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
@@ -42,6 +43,7 @@ export function emptyData(): FinanceData {
       launchOrder: "desc",
       launchPeriod: "month",
       dailyBalance: false,
+      reminders: { ...defaultReminders },
     },
   };
 }
@@ -568,6 +570,7 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
   const launchOrder = settings.launchOrder === undefined ? "desc" : settings.launchOrder;
   const launchPeriod = settings.launchPeriod === undefined ? "month" : settings.launchPeriod;
   const dailyBalance = settings.dailyBalance === undefined ? false : settings.dailyBalance;
+  const reminders = settings.reminders === undefined ? defaultReminders : settings.reminders;
   if (
     typeof settings.name !== "string" ||
     settings.name.length > 40 ||
@@ -576,6 +579,9 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
     (launchOrder !== "asc" && launchOrder !== "desc") ||
     (launchPeriod !== "day" && launchPeriod !== "week" && launchPeriod !== "month") ||
     typeof dailyBalance !== "boolean" ||
+    !isRecord(reminders) || typeof reminders.appointments !== "boolean" || typeof reminders.payments !== "boolean" ||
+    (reminders.appointmentMinutes !== 15 && reminders.appointmentMinutes !== 30 && reminders.appointmentMinutes !== 60) ||
+    (reminders.paymentDays !== 0 && reminders.paymentDays !== 1 && reminders.paymentDays !== 3) ||
     !isCents(settings.monthlyBudgetCents) ||
     !isCents(monthlySalaryCents) ||
     typeof salaryDay !== "number" ||
@@ -699,6 +705,12 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
       launchOrder,
       launchPeriod,
       dailyBalance,
+      reminders: {
+        appointments: reminders.appointments,
+        payments: reminders.payments,
+        appointmentMinutes: reminders.appointmentMinutes,
+        paymentDays: reminders.paymentDays,
+      },
     },
   };
 }

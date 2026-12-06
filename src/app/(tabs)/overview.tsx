@@ -1,18 +1,18 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { LedgerError, LedgerIconButton, LedgerMonthPicker, LedgerScreen, useLedgerTheme } from "../../components/ledger-ui";
+import { LedgerButton, LedgerError, LedgerIconButton, LedgerMonthPicker, LedgerScreen, useLedgerTheme } from "../../components/ledger-ui";
 import { OverviewAccounts, OverviewBudget, OverviewCards, OverviewPending } from "../../components/OverviewPanels";
 import { OverviewSpending } from "../../components/OverviewSpending";
 import { useNavigationLayout } from "../../components/navigation-layout";
-import { Icon } from "../../components/ui";
+import { PageHeading } from "../../components/PageHeading";
 import { categoryTotals, summarize } from "../../lib/finance";
 import { useFinance } from "../../state/FinanceProvider";
 
-const shortcuts = [
-  { type: "expense", title: "Despesa", icon: "arrow-up-circle-outline", color: "red" },
-  { type: "income", title: "Receita", icon: "arrow-down-circle-outline", color: "green" },
-  { type: "transfer", title: "Transferência", icon: "swap-horizontal-outline", color: "muted" },
+const sections = [
+  { id: "summary", title: "Resumo" },
+  { id: "spending", title: "Gastos" },
+  { id: "pending", title: "Pendências" },
 ] as const;
 
 export default function OverviewScreen() {
@@ -20,6 +20,7 @@ export default function OverviewScreen() {
   const { contentWidth: width } = useNavigationLayout();
   const { data, monthlyItems, month, money, updateSettings } = useFinance();
   const [privacyError, setPrivacyError] = useState("");
+  const [section, setSection] = useState<(typeof sections)[number]["id"]>("summary");
   const totals = summarize(monthlyItems);
   const expenses = categoryTotals(monthlyItems, data.categories);
   const expenseTotal = totals.expense + totals.pendingExpense;
@@ -40,64 +41,65 @@ export default function OverviewScreen() {
   }
 
   return (
-    <LedgerScreen maxWidth={1240}>
+    <LedgerScreen maxWidth={1060}>
+      <PageHeading title="Visão geral"
+        actions={<View style={styles.period}><LedgerMonthPicker /></View>} />
       <View style={d.between}>
-        <Text accessibilityRole="header" style={d.title}>Visão geral</Text>
-        <View style={{ width: width < 550 ? "100%" : 272 }}><LedgerMonthPicker /></View>
-      </View>
-      <View style={[d.panel, styles.summary]}>
-        <View style={[d.row, styles.totals]}>
-          <LedgerIconButton label={hidden ? "Mostrar valores" : "Ocultar valores"}
-            icon={hidden ? "eye-off-outline" : "eye-outline"} onPress={() => void togglePrivacy()} />
-          <View style={[d.grow, styles.metric]}>
-            <Text style={d.label}>Receita mensal</Text>
-            <Text style={[d.heading, d.number, { color: c.green }]}>{money(totals.income)}</Text>
-            <Text style={d.muted}>Recebida</Text>
-          </View>
-          <View style={[d.grow, styles.metric, { paddingLeft: 12, borderLeftWidth: 1, borderLeftColor: c.line }]}>
-            <Text style={d.label}>Despesa mensal</Text>
-            <Text style={[d.heading, d.number, { color: c.red }]}>{money(totals.expense)}</Text>
-            <Text style={d.muted}>Paga</Text>
-          </View>
-        </View>
-        <View style={styles.shortcuts}>
-          {shortcuts.map((item) => (
-            <Pressable key={item.type} accessibilityRole="button" accessibilityLabel={`Nova ${item.title.toLowerCase()}`}
-              onPress={() => router.push({ pathname: "/transaction", params: { type: item.type } })}
-              style={({ pressed }) => [d.chip, d.row, styles.shortcut, { opacity: pressed ? 0.7 : 1 }]}>
-              <Icon name={item.icon} size={18} color={c[item.color]} />
-              <Text style={d.body}>{item.title}</Text>
+        <View accessibilityRole="tablist" accessibilityLabel="Visão geral" style={styles.tabs}>
+          {sections.map(({ id, title }) => (
+            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: section === id }}
+              onPress={() => setSection(id)} style={[d.chip, section === id && d.activeChip]}>
+              <Text style={[d.body, section === id && { color: c.green, fontWeight: "700" }]}>{title}</Text>
             </Pressable>
           ))}
-          <Pressable accessibilityRole="button" accessibilityLabel="Novo lançamento" onPress={() => router.push("/transaction")}
-            style={({ pressed }) => [styles.add, { backgroundColor: c.primary, opacity: pressed ? 0.7 : 1 }]}>
-            <Icon name="add" size={23} color={c.onPrimary} />
-          </Pressable>
         </View>
-        <LedgerError text={privacyError} />
-      </View>
-      <View style={[styles.columns, wide && { flexDirection: "row" }]}>
-        <View style={[styles.columns, wide && d.grow]}>
-          <OverviewAccounts />
-          <OverviewPending key={`${month}-expense`} type="expense" items={toPay} total={totals.pendingExpense} />
-          <OverviewPending key={`${month}-income`} type="income" items={toReceive} total={totals.pendingIncome} />
-        </View>
-        <View style={[styles.columns, wide && d.grow]}>
-          <OverviewCards pending={cardPending} />
-          <OverviewSpending expenses={expenses} total={expenseTotal} />
-          <OverviewBudget expenses={expenseTotal} />
+        <View style={[d.row, styles.actionRow]}>
+          <LedgerButton title="Novo lançamento" icon="add" onPress={() => router.push("/transaction")} />
+          <LedgerIconButton label={hidden ? "Mostrar valores" : "Ocultar valores"}
+            icon={hidden ? "eye-off-outline" : "eye-outline"} onPress={() => void togglePrivacy()} />
         </View>
       </View>
+      <LedgerError text={privacyError} />
+      {section === "summary" && (
+        <View style={styles.columns}>
+          <View style={[d.panel, d.row, styles.metrics]}>
+            <View style={d.grow}>
+              <Text style={d.label}>Receitas recebidas</Text>
+              <Text adjustsFontSizeToFit numberOfLines={1} style={[d.heading, d.number, { color: c.green }]}>{money(totals.income)}</Text>
+            </View>
+            <View style={[d.grow, styles.secondMetric, { borderColor: c.line }]}>
+              <Text style={d.label}>Despesas pagas</Text>
+              <Text adjustsFontSizeToFit numberOfLines={1} style={[d.heading, d.number]}>{money(totals.expense)}</Text>
+            </View>
+          </View>
+          <View style={[styles.columns, wide && styles.wide]}>
+            <View style={wide && d.grow}><OverviewAccounts /></View>
+            <View style={wide && d.grow}><OverviewCards pending={cardPending} /></View>
+          </View>
+        </View>
+      )}
+      {section === "spending" && (
+        <View style={[styles.columns, wide && styles.wide]}>
+          <View style={wide && d.grow}><OverviewSpending expenses={expenses} total={expenseTotal} /></View>
+          <View style={wide && d.grow}><OverviewBudget expenses={expenseTotal} /></View>
+        </View>
+      )}
+      {section === "pending" && (
+        <View style={[styles.columns, wide && styles.wide]}>
+          <View style={wide && d.grow}><OverviewPending key={`${month}-expense`} type="expense" items={toPay} total={totals.pendingExpense} /></View>
+          <View style={wide && d.grow}><OverviewPending key={`${month}-income`} type="income" items={toReceive} total={totals.pendingIncome} /></View>
+        </View>
+      )}
     </LedgerScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  summary: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 16 },
-  totals: { flexGrow: 1, flexShrink: 1, flexBasis: 248, maxWidth: 420, gap: 10 },
-  metric: { gap: 2 },
-  shortcuts: { maxWidth: "100%", flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
-  shortcut: { paddingHorizontal: 12, gap: 6 },
-  add: { minWidth: 44, minHeight: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  period: { width: 228, maxWidth: "100%" },
+  metrics: { alignItems: "stretch", gap: 14 },
+  secondMetric: { borderLeftWidth: 1, paddingLeft: 14 },
+  tabs: { flexDirection: "row", flexWrap: "wrap", gap: 6, maxWidth: "100%" },
+  actionRow: { gap: 8 },
   columns: { gap: 16 },
+  wide: { flexDirection: "row", alignItems: "flex-start" },
 });

@@ -9,6 +9,13 @@ export type ThemeMode = "light" | "dark";
 export type ExpenseKind = "bill" | "personal-debt";
 export type AppointmentRepeat = "none" | "weekly" | "monthly" | "yearly";
 
+export interface ReminderPreferences {
+  appointments: boolean;
+  payments: boolean;
+  appointmentMinutes: 15 | 30 | 60;
+  paymentDays: 0 | 1 | 3;
+}
+
 export interface Appointment {
   id: string;
   title: string;
@@ -140,5 +147,6 @@ export interface FinanceData {
     launchOrder: "asc" | "desc";
     launchPeriod: "day" | "week" | "month";
     dailyBalance: boolean;
+    reminders: ReminderPreferences;
   };
 }

@@ -24,6 +24,9 @@ export const READ_TOOLS = {
   forecast_balance: { label: "Projeção do resultado mensal", permission: "transactions" },
   generate_report: { label: "Relatório mensal", permission: "reports" },
   get_upcoming: { label: "Próximas contas", permission: "transactions" },
+  overdue_expenses: { label: "Contas vencidas", permission: "transactions" },
+  spending_changes: { label: "Variação dos gastos", permission: "transactions" },
+  cash_flow_projection: { label: "Projeção de 3 meses", permission: "transactions" },
   simulate_purchase: { label: "Simulação de compra", permission: "transactions" },
 } as const;
 
@@ -34,7 +37,8 @@ type InvestmentSimulation = Extract<AiIntent, { kind: "simulation" }>;
 type ReadContext = { data: FinanceData; today: string; month: string };
 
 export type ReadRow = { label: string; value?: string; cents?: number };
-export type ReadResult = { title: string; text: string; rows?: ReadRow[] };
+export type ReadChart = { title: string; bars: { label: string; cents: number; tone: "green" | "red" | "purple" }[] };
+export type ReadResult = { title: string; text: string; rows?: ReadRow[]; chart?: ReadChart };
 
 const MAX_ROWS = 10;
 
@@ -71,7 +75,7 @@ export function runInvestmentSimulation(intent: InvestmentSimulation): ReadResul
   };
 }
 
-function transactionRows(items: Transaction[]): ReadRow[] {
+function transactionRows(items: Transaction[]) {
   return items.slice(0, MAX_ROWS).map((item) => ({
     label: `${item.description} · ${displayDate(item.invoiceDate ?? item.date)}${item.status === "pending" ? " · pendente" : ""}`,
     cents: item.amountCents,
@@ -129,41 +133,113 @@ function invoicesResult(data: FinanceData, today: string, month: string, next: b
   };
 }
 
-function monthlyComparison(data: FinanceData, today: string, month: string, items: Transaction[]): Omit<ReadResult, "title"> {
+function comparableMonths({ data, today, month }: ReadContext) {
   const previousMonth = shiftMonth(month, -1);
-  if (month > today.slice(0, 7) || !isISODate(`${previousMonth}-01`)) {
-    return { text: "Selecione um mês atual ou passado com um mês anterior disponível." };
-  }
-  let previous = transactionsForMonth(data, previousMonth, today);
+  if (month > today.slice(0, 7) || !isISODate(`${previousMonth}-01`)) return null;
   const currentMtd = month === today.slice(0, 7) && today !== dateInMonth(month, 31);
   const previousEnd = currentMtd ? dateInMonth(previousMonth, Number(today.slice(8))) : dateInMonth(previousMonth, 31);
-  const within = (entries: Transaction[], end: string) => entries.filter((entry) => {
+  const actual = (entries: Transaction[], end: string) => entries.filter((entry) => {
+    if (entry.type === "transfer" || entry.status !== "paid") return false;
+    if (!currentMtd) return true;
     const date = entry.invoiceDate ?? (entry.paymentMethod === "credit" ? null : entry.date);
     return date !== null && date <= end;
   });
-  if (currentMtd) {
-    items = within(items, today);
-    previous = within(previous, previousEnd);
-  }
-  const actual = (entries: Transaction[]) => entries.filter((entry) => entry.type !== "transfer" && entry.status === "paid");
-  const currentActual = actual(items);
-  const previousActual = actual(previous);
-  if (!currentActual.length || !previousActual.length) {
+  return {
+    current: actual(transactionsForMonth(data, month, today), today),
+    previous: actual(transactionsForMonth(data, previousMonth, today), previousEnd),
+    previousMonth,
+    period: currentMtd
+      ? `Comparei o início dos meses até ${displayDate(today)} e ${displayDate(previousEnd)}.`
+      : `Comparei ${monthLabel(month)} e ${monthLabel(previousMonth)}.`,
+  };
+}
+
+function monthlyComparison(context: ReadContext): Omit<ReadResult, "title"> {
+  const periods = comparableMonths(context);
+  if (!periods) return { text: "Selecione um mês atual ou passado com um mês anterior disponível." };
+  const { current, previous, previousMonth, period } = periods;
+  if (!current.length || !previous.length) {
     return { text: "Os dois períodos precisam ter receitas recebidas ou despesas pagas para uma comparação." };
   }
-  const old = summarize(previousActual);
-  const now = summarize(currentActual);
+  const old = summarize(previous);
+  const now = summarize(current);
   return {
-    text: currentMtd
-      ? `Comparei o início dos meses até ${displayDate(today)} e ${displayDate(previousEnd)}. Considerei os lançamentos realizados com data aplicável ao período.`
-      : `Comparei os lançamentos realizados de ${monthLabel(month)} e ${monthLabel(previousMonth)}.`,
+    text: `${period} Considerei os lançamentos realizados com data aplicável ao período.`,
     rows: [
       { label: `Receitas realizadas · ${monthLabel(previousMonth)}`, cents: old.income },
-      { label: `Receitas realizadas · ${monthLabel(month)}`, cents: now.income },
+      { label: `Receitas realizadas · ${monthLabel(context.month)}`, cents: now.income },
       { label: `Despesas pagas · ${monthLabel(previousMonth)}`, cents: old.expense },
-      { label: `Despesas pagas · ${monthLabel(month)}`, cents: now.expense },
+      { label: `Despesas pagas · ${monthLabel(context.month)}`, cents: now.expense },
       { label: "Variação das despesas em reais", cents: now.expense - old.expense },
     ],
+  };
+}
+
+function spendingChanges(context: ReadContext): Omit<ReadResult, "title"> {
+  const periods = comparableMonths(context);
+  if (!periods) return { text: "Selecione um mês atual ou passado com um mês anterior disponível." };
+  if (!periods.current.length || !periods.previous.length) {
+    return { text: "Registre receitas recebidas ou despesas pagas nos dois períodos para comparar as categorias." };
+  }
+  const { categories } = context.data;
+  const previous = new Map(categoryTotals(periods.previous, categories).map(({ id, total }) => [id, total]));
+  const current = new Map(categoryTotals(periods.current, categories).map(({ id, total }) => [id, total]));
+  const changes = categories.flatMap((category) => {
+    const cents = (current.get(category.id) ?? 0) - (previous.get(category.id) ?? 0);
+    return cents ? [{ label: categoryLabel(category, categories), cents }] : [];
+  }).sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents) || a.label.localeCompare(b.label, "pt-BR"))
+    .slice(0, MAX_ROWS - 3);
+  const previousExpense = summarize(periods.previous).expense;
+  const currentExpense = summarize(periods.current).expense;
+  return {
+    text: `${periods.period} Considerei despesas pagas. Valores positivos indicam aumento e negativos indicam queda.` +
+      (changes.length ? " Veja abaixo as maiores variações por categoria." : " Nenhuma categoria teve variação."),
+    rows: [
+      { label: `Despesas pagas · ${monthLabel(periods.previousMonth)}`, cents: previousExpense },
+      { label: `Despesas pagas · ${monthLabel(context.month)}`, cents: currentExpense },
+      { label: "Variação total", cents: currentExpense - previousExpense },
+      ...changes,
+    ],
+    chart: changes.length ? { title: "Variação por categoria", bars: changes.map((row) => ({ ...row, tone: row.cents > 0 ? "red" : "green" })) } : undefined,
+  };
+}
+
+function overdueExpenses({ data, today, month }: ReadContext): Omit<ReadResult, "title"> {
+  const period = monthLabel(month);
+  const items = data.transactions.filter((item) => item.type === "expense" && item.status === "pending" &&
+    item.paymentMethod !== "credit" && item.date.startsWith(month) && item.date < today)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description, "pt-BR"));
+  if (!items.length) return { text: `Nenhuma despesa de ${period} fora do cartão está vencida e ainda pendente.` };
+  const rows = transactionRows(items.slice(0, MAX_ROWS - 1));
+  const total = items.reduce((sum, item) => sum + item.amountCents, 0);
+  return {
+    text: `Despesas de ${period} fora do cartão que venceram antes de hoje e continuam pendentes.` +
+      (items.length > rows.length ? ` Exibindo as ${rows.length} mais antigas de ${items.length}.` : ""),
+    rows: [{ label: "Total vencido no mês", cents: total }, ...rows],
+    chart: { title: "Valores das despesas exibidas", bars: rows.map(({ label, cents }) => ({ label, cents, tone: "red" })) },
+  };
+}
+
+function cashFlowProjection({ data, today, month }: ReadContext): Omit<ReadResult, "title"> {
+  const months = [month, shiftMonth(month, 1), shiftMonth(month, 2)].filter((key) => isISODate(`${key}-01`));
+  const entries = months.map((key) => {
+    const items = transactionsForMonth(data, key, today).filter(({ type }) => type !== "transfer");
+    return { label: monthLabel(key), totals: items.length ? summarize(items) : null };
+  });
+  if (!entries.some(({ totals }) => totals)) {
+    return { text: "Ainda faltam receitas ou despesas registradas nesse período para calcular a projeção." };
+  }
+  const period = entries.length > 1 ? `De ${entries[0].label} até ${entries.at(-1)!.label}.` : `Em ${entries[0].label}.`;
+  return {
+    text: `${period} O resultado de cada mês usa as receitas e despesas registradas, pagas ou pendentes.`,
+    rows: entries.flatMap<ReadRow>(({ label, totals }) => totals ? [
+      { label: `Receitas · ${label}`, cents: totals.income + totals.pendingIncome },
+      { label: `Despesas · ${label}`, cents: totals.expense + totals.pendingExpense },
+      { label: `Resultado previsto · ${label}`, cents: totals.projected },
+    ] : [{ label, value: "Sem lançamentos" }]),
+    chart: { title: "Resultado previsto por mês", bars: entries.flatMap(({ label, totals }) => totals ? [{
+      label, cents: totals.projected, tone: totals.projected < 0 ? "red" : "green",
+    }] : []) },
   };
 }
 
@@ -253,6 +329,11 @@ export function runReadTool(intent: ReadIntent, { data, today, month: selectedMo
     return { title, text: items.length ? `Despesas pendentes ${intent.month ? `em ${period}` : "nos próximos 30 dias"}. Faturas podem ser consultadas separadamente.`
       : "Nenhuma despesa pendente fora do cartão no período consultado.", rows: transactionRows(items) };
   }
+  const context = { data, today, month };
+  if (intent.tool === "overdue_expenses") return { title, ...overdueExpenses(context) };
+  if (intent.tool === "spending_changes") return { title, ...spendingChanges(context) };
+  if (intent.tool === "cash_flow_projection") return { title, ...cashFlowProjection(context) };
+  if (intent.tool === "compare_periods") return { title, ...monthlyComparison(context) };
 
   if (intent.tool === "search_transactions") {
     if (!intent.query?.trim()) return { title, text: "Informe a descrição do lançamento que você quer buscar." };
@@ -270,8 +351,6 @@ export function runReadTool(intent: ReadIntent, { data, today, month: selectedMo
       : items.length ? `Lançamentos de ${period}.` : `Nenhum lançamento registrado em ${period}.`;
     return { title, text, rows: transactionRows(items) };
   }
-  if (intent.tool === "compare_periods") return { title, ...monthlyComparison(data, today, month, items) };
-
   const totals = summarize(items);
   if (intent.tool === "get_budgets") {
     const limit = data.settings.monthlyBudgetCents;

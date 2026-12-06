@@ -30,8 +30,7 @@ export default function RecordsScreen() {
   const visible = records.slice(0, limit).map((record) => ({ ...record, day: dateFormat.format(new Date(record.at)) }));
 
   return (
-    <LedgerScreen>
-      <Text accessibilityRole="header" style={d.title}>Registros</Text>
+    <LedgerScreen title="Registros" subtitle="Histórico de alterações nos seus dados.">
       {data.activity.length > 0 ? (
         <>
           <View style={[d.panel, { gap: 12 }]}>

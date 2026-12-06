@@ -284,13 +284,21 @@ export function parseAiIntent(message: string, today: string): AiIntent {
 
   const month = resolveMonth(text, today);
   if (month === null) return { kind: "clarify", text: "Qual mês você quer consultar? Informe o mês e o ano." };
+  const relativeComparison = /\b(?:com|em relacao a|versus)\s+(?:o\s+)?mes passado\b/.test(normalized);
+  if (/\b(?:vencid[ao]s?|atrasad[ao]s?|em atraso)\b/.test(normalized) && /\b(?:contas?|despesas?|boletos?|pagamentos?)\b/.test(normalized) &&
+      !/\b(?:cartao|cartoes|faturas?)\b/.test(normalized)) return read("overdue_expenses", month);
+  if (/\b(?:projecao|previsao|fluxo de caixa|fluxo dos proximos)\b/.test(normalized) && /\b(?:3|tres)\s+meses\b/.test(normalized)) {
+    return read("cash_flow_projection", month);
+  }
+  if (/\bvariacao (?:dos gastos|das despesas)\b/.test(normalized) ||
+      (/\b(?:gastos?|despesas?)\b/.test(normalized) && /\b(?:mudou|mudaram|variacao|subiram|cairam|aumentaram|diminuiram|compare|comparar)\b/.test(normalized) &&
+        /\bcategorias?\b/.test(normalized))) return read("spending_changes", relativeComparison ? today.slice(0, 7) : month);
   if (/\b(?:compare|comparar|aumentaram|evolucao|diminuiram|variacao|versus)\b/.test(normalized) &&
     /\b(?:gastos?|despesas?|receitas?|financeira|periodos?|mes|meses|saldo)\b/.test(normalized)) {
     if (/\b(?:semana|trimestre|semestre|ano inteiro)\b/.test(normalized)) {
       return { kind: "unsupported", text: "Posso comparar um mês com o anterior. Qual mês você quer analisar?" };
     }
-    const relative = /\b(?:com|em relacao a|versus)\s+(?:o\s+)?mes passado\b/.test(normalized);
-    return read("compare_periods", relative ? today.slice(0, 7) : month);
+    return read("compare_periods", relativeComparison ? today.slice(0, 7) : month);
   }
   if (/\b(?:relatorio|resumo mensal)\b/.test(normalized)) return read("generate_report", month);
   if (/\b(?:projecao|projet[ea]r?|previsto|previsao|ficara|quanto vai sobrar)\b/.test(normalized) &&

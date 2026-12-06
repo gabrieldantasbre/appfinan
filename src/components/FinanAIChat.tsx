@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView,
-  StyleSheet, Text, TextInput, View,
+  StyleSheet, Text, View,
 } from "react-native";
-import { exportAiReport } from "../lib/finan-ai/report-export";
-import { AI_LIMITS, hasAiPermission, type AiMessage } from "../lib/finan-ai/types";
+import { analysisShortcuts } from "../lib/finan-ai/analysis-shortcuts";
+import { hasAiPermission, type AiMessage } from "../lib/finan-ai/types";
 import { useFinanAI } from "../state/FinanAIProvider";
 import { useFinance } from "../state/FinanceProvider";
-import { useTheme } from "../theme";
+import { FinanAIChatBubble, FinanAIComposer } from "./FinanAIChatParts";
 import { FinanAIActivity, FinanAIHistory, FinanAISettings } from "./FinanAIOptions";
 import { FinanAIProposalCard } from "./FinanAIProposalCard";
-import { LedgerButton, LedgerError, LedgerIconButton, useLedgerTheme } from "./ledger-ui";
+import { FinanAIReportExport } from "./FinanAIReportExport";
+import { LedgerError, LedgerIconButton, useLedgerTheme } from "./ledger-ui";
 import { Icon, type IconName } from "./ui";
 
 type Section = "chat" | "history" | "settings" | "activity";
 type ChatProps = {
   panel?: boolean;
   initialSection?: Section;
+  initialInput?: string;
   widened?: boolean;
   onBack?: () => void;
   onWiden?: () => void;
@@ -24,6 +26,8 @@ type ChatProps = {
   onClose?: () => void;
   onFullScreen?: () => void;
   onGuides: () => void;
+  onReports: () => void;
+  onSendDraft?: () => void;
 };
 
 const sections = [
@@ -46,20 +50,20 @@ const suggestions: readonly { label: string; text: string; icon: IconName; permi
 const modeLabels = { disabled: "Só orientação", read: "Modo consulta", assisted: "Modo assistido" } as const;
 const emptyMessages: readonly AiMessage[] = [];
 
-export function FinanAIChat({ panel = false, initialSection = "chat", widened = false, onBack, onWiden, onMinimize, onClose, onFullScreen, onGuides }: ChatProps) {
+export function FinanAIChat({ panel = false, initialSection = "chat", initialInput = "", widened = false,
+  onBack, onWiden, onMinimize, onClose, onFullScreen, onGuides, onReports, onSendDraft }: ChatProps) {
   const { c, d } = useLedgerTheme();
-  const { dark } = useTheme();
-  const { data, demo } = useFinance();
+  const { demo } = useFinance();
   const { ready, state, busy, error, send } = useFinanAI();
   const [section, setSection] = useState<Section>(initialSection);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialInput);
+  const [showAnalyses, setShowAnalyses] = useState(false);
   const [sendError, setSendError] = useState("");
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const sending = useRef(false);
   const conversation = state.conversations.find((item) => item.id === state.activeId);
   const messages = conversation?.messages ?? emptyMessages;
   const mode = state.permissions.mode;
-  const hideAmounts = data.settings.hideAmounts;
   const enabled = ready && !busy;
 
   useEffect(() => {
@@ -76,6 +80,7 @@ export function FinanAIChat({ panel = false, initialSection = "chat", widened = 
     if (shortcut === undefined) setInput("");
     try {
       await send(text);
+      if (shortcut === undefined) onSendDraft?.();
     } catch {
       setSendError("Não foi possível enviar a mensagem. Tente novamente.");
       if (shortcut === undefined) setInput(text);
@@ -96,7 +101,7 @@ export function FinanAIChat({ panel = false, initialSection = "chat", widened = 
         <View style={[styles.container, styles.headerTop]}>
           {onBack && <LedgerIconButton label="Voltar" icon="arrow-back" onPress={onBack} />}
           <View style={[d.row, d.grow, styles.identity]}>
-            <View style={[styles.logo, { backgroundColor: c.navy }]}><Icon name="sparkles" size={21} color={c.mint} /></View>
+            <View style={[styles.logo, { backgroundColor: c.softGreen }]}><Icon name="sparkles" size={21} color={c.green} /></View>
             <View style={d.grow}>
               <Text accessibilityRole="header" style={d.heading}>Finan AI</Text>
               <Text style={d.muted}>{demo ? "Demonstração" : modeLabels[mode]}</Text>
@@ -167,30 +172,34 @@ export function FinanAIChat({ panel = false, initialSection = "chat", widened = 
               </View>
             )}
           </ScrollView>
-          <View style={[styles.composer, { backgroundColor: c.surface, borderColor: c.line }]}>
-            <View style={[styles.container, styles.composerInner]}>
-              <LedgerError text={sendError || error} />
-              <View style={styles.composeRow}>
-                <TextInput
-                  accessibilityLabel="Mensagem para o Finan AI"
-                  value={input}
-                  onChangeText={setInput}
-                  placeholder="Escreva sua mensagem"
-                  placeholderTextColor={c.muted}
-                  selectionColor={c.green}
-                  maxLength={AI_LIMITS.input}
-                  returnKeyType="send"
-                  keyboardAppearance={dark ? "dark" : "light"}
-                  secureTextEntry={hideAmounts}
-                  autoComplete="off"
-                  onSubmitEditing={() => void submit()}
-                  style={[d.input, styles.composeInput, { backgroundColor: c.inset }]}
-                />
-                <LedgerIconButton label="Enviar mensagem" icon="send" active onPress={() => void submit()}
-                  disabled={!input.trim() || !enabled} />
+          <FinanAIComposer input={input} onChange={setInput} onSend={() => void submit()} disabled={!enabled}>
+            <LedgerError text={sendError || error} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Análises" accessibilityState={{ expanded: showAnalyses }}
+              onPress={() => setShowAnalyses(!showAnalyses)} style={[d.row, styles.analysisToggle]}>
+              <Icon name="bar-chart-outline" size={17} color={c.green} />
+              <Text style={[d.body, styles.controlText]}>Análises</Text>
+              <Icon name={showAnalyses ? "chevron-up" : "chevron-down"} size={16} color={c.muted} />
+            </Pressable>
+            {showAnalyses && (
+              <View role="group" accessibilityLabel="Atalhos de análise" style={styles.suggestions}>
+                {analysisShortcuts.map(({ id, title, question, icon }) => (
+                  <Pressable key={id} accessibilityRole="button" accessibilityLabel={title} disabled={!enabled}
+                    onPress={() => { setShowAnalyses(false); void submit(question); }}
+                    style={({ pressed }) => [d.row, styles.suggestion, { borderColor: c.line,
+                      backgroundColor: pressed ? c.softGreen : c.surface, opacity: enabled ? 1 : 0.6 }]}>
+                    <Icon name={icon} size={17} color={c.green} />
+                    <Text style={[d.body, styles.suggestionText]}>{title}</Text>
+                  </Pressable>
+                ))}
+                <Pressable accessibilityRole="button" accessibilityLabel="Abrir Modo IA dos relatórios"
+                  onPress={() => { setShowAnalyses(false); onReports(); }}
+                  style={[d.row, styles.suggestion, { borderColor: c.line, backgroundColor: c.softGreen }]}>
+                  <Text style={[d.body, styles.suggestionText]}>Abrir Modo IA dos relatórios</Text>
+                  <Icon name="arrow-forward-outline" size={16} color={c.green} />
+                </Pressable>
               </View>
-            </View>
-          </View>
+            )}
+          </FinanAIComposer>
         </>
       ) : (
         <ScrollView key={section} style={styles.scroll} keyboardShouldPersistTaps="handled"
@@ -209,37 +218,15 @@ function FinanAIMessage({ message, onSettings, onChoice, choicesEnabled }: {
   message: AiMessage; onSettings: () => void; onChoice: (value: string) => void; choicesEnabled: boolean;
 }) {
   const { c, d } = useLedgerTheme();
-  const { data, money } = useFinance();
+  const { money } = useFinance();
   const { state } = useFinanAI();
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState("");
   const fromUser = message.role === "user";
   const proposal = message.proposalId ? state.proposals.find((item) => item.id === message.proposalId) : undefined;
   const allowed = !message.permission || hasAiPermission(state.permissions, message.permission);
-  const hidden = fromUser && data.settings.hideAmounts;
-  const text = hidden ? "Mensagem oculta pela preferência de privacidade." : message.text;
-
-  async function download() {
-    if (!message.card || !message.exportable || !allowed || data.settings.hideAmounts || exporting) return;
-    setExportError("");
-    setExporting(true);
-    try {
-      await exportAiReport(message.card, message.time);
-    } catch {
-      setExportError("Não foi possível exportar o relatório. Tente novamente.");
-    } finally {
-      setExporting(false);
-    }
-  }
 
   return (
     <View style={[styles.message, fromUser ? styles.userMessage : styles.assistantMessage]}>
-      {!!text && (
-        <View style={[styles.bubble, { backgroundColor: fromUser ? c.softGreen : c.surface, borderColor: c.line }]}>
-          <Text style={[d.muted, styles.messageAuthor]}>{fromUser ? "Você" : "Finan AI"}</Text>
-          <Text accessibilityLiveRegion={fromUser ? "none" : "polite"} style={d.body}>{text}</Text>
-        </View>
-      )}
+      {!!message.text && <FinanAIChatBubble text={message.text} fromUser={fromUser} />}
       {message.card && allowed && (
         <View style={[styles.answerCard, { backgroundColor: c.surface, borderColor: c.line }]}>
           <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[d.body, styles.messageAuthor]}>
@@ -252,11 +239,7 @@ function FinanAIMessage({ message, onSettings, onChoice, choicesEnabled }: {
               <Text style={[d.body, d.number]}>{row.cents === undefined ? row.value : money(row.cents)}</Text>
             </View>
           ))}
-          {message.exportable && !data.settings.hideAmounts && (
-            <LedgerButton title="Exportar relatório CSV" icon="download-outline" outline busy={exporting}
-              onPress={() => void download()} />
-          )}
-          <LedgerError text={exportError} />
+          {message.exportable && <FinanAIReportExport card={message.card} generatedAt={message.time} />}
         </View>
       )}
       {!allowed && (
@@ -303,15 +286,11 @@ const styles = StyleSheet.create({
   suggestionText: { fontSize: 14, flexShrink: 1 },
   quickSettings: { minHeight: 44, alignSelf: "flex-start", justifyContent: "center" },
   message: { gap: 6 },
-  userMessage: { alignSelf: "flex-end", maxWidth: "87%" },
+  userMessage: { alignSelf: "flex-end", width: "100%" },
   assistantMessage: { alignSelf: "flex-start", width: "100%", maxWidth: 620 },
-  bubble: { alignSelf: "flex-start", borderWidth: 1, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9, gap: 2, maxWidth: "100%" },
   messageAuthor: { fontWeight: "700" },
   answerCard: { borderWidth: 1, borderRadius: 15, padding: 13, gap: 7 },
   answerRow: { borderTopWidth: 1, paddingTop: 6, gap: 4 },
   answerLabel: { flexShrink: 1 },
-  composer: { borderTopWidth: 1 },
-  composerInner: { paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
-  composeRow: { flexDirection: "row", gap: 8, alignItems: "center" },
-  composeInput: { minHeight: 46, flex: 1, minWidth: 0, paddingVertical: 8 },
+  analysisToggle: { alignSelf: "flex-start", minHeight: 44, gap: 7, paddingHorizontal: 4 },
 });

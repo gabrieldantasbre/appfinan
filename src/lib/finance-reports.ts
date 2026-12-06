@@ -3,8 +3,9 @@ import { accountBalances, generalBalance } from "./accounts.ts";
 import { categoryIcons, categoryLabel } from "./categories.ts";
 import { dateInMonth, isISODate, shiftMonth } from "./dates.ts";
 import { monthLabel, summarize, transactionMonth, transactionsForMonth } from "./finance.ts";
+import { analysisShortcuts, type AnalysisShortcut } from "./finan-ai/analysis-shortcuts.ts";
 import { normalizeAiText, parseAiIntent, resolveMonth } from "./finan-ai/intent.ts";
-import { READ_TOOLS, runReadTool, type ReadResult } from "./finan-ai/read.ts";
+import { READ_TOOLS, runReadTool, type ReadChart, type ReadResult } from "./finan-ai/read.ts";
 import { containsPrivateCredential } from "./finan-ai/storage.ts";
 import { hasAiPermission, type AiPermissions } from "./finan-ai/types.ts";
 
@@ -17,10 +18,10 @@ export interface ReportFilters {
 }
 export const emptyReportFilters: ReportFilters = { categories: [], accounts: [], cards: [], status: [] };
 export const reportGrants = ["reports", "transactions", "balance", "accounts", "cards", "invoices", "budget", "categories"];
-export type ReportPreset = "monthly" | "year" | "years" | "fixed" | "invoices";
+export type ReportPreset = "monthly" | "year" | "years" | "fixed" | "invoices" | AnalysisShortcut;
 export type ReportRequest = { preset: ReportPreset } | { question: string };
-type ReportBar = { label: string; cents: number; tone: "green" | "red" | "purple" };
-export type ReportAnswer = ReadResult & { chart?: { title: string; bars: ReportBar[] }; missingAccess?: boolean };
+type ReportBar = ReadChart["bars"][number];
+export type ReportAnswer = ReadResult & { missingAccess?: boolean };
 
 export function categoryReport(data: FinanceData, month: string, today: string, basis: ReportDateBasis, filters: ReportFilters) {
   let items = transactionsForMonth(data, month, today);
@@ -60,7 +61,8 @@ function missingAccess(): ReportAnswer {
 }
 
 function chartRows(rows: ReadResult["rows"], title: string, tone: ReportBar["tone"]): ReportAnswer["chart"] {
-  const bars = (rows ?? []).flatMap(({ label, cents }) => cents !== undefined ? [{ label, cents, tone }] : []);
+  const bars = (rows ?? []).flatMap<ReportBar>(({ label, cents }) => cents === undefined ? []
+    : [{ label, cents, tone: cents < 0 ? "red" : tone }]);
   return bars.some(({ cents }) => cents !== 0) ? { title, bars } : undefined;
 }
 
@@ -171,6 +173,13 @@ export function answerReport(data: FinanceData, permissions: AiPermissions, requ
     if (first === last || !isISODate(`${first}-01-01`) || !isISODate(`${alignedMonth}-01`))
       return { title: "Escolha dois anos", text: "Informe anos diferentes entre 1900 e 2100." };
     return yearlyAnswer(data, today, alignedMonth, first);
+  }
+  const analysis = analysisShortcuts.find(({ id }) => "preset" in request ? request.preset === id
+    : intent?.kind === "read" && intent.tool === id);
+  if (analysis) {
+    if (!can(READ_TOOLS[analysis.id].permission)) return missingAccess();
+    const analysisMonth = intent?.kind === "read" ? intent.month ?? month : month;
+    return runReadTool({ kind: "read", tool: analysis.id, month: analysisMonth }, { data, today, month });
   }
   const preset = "preset" in request ? request.preset
     : /\b(?:raio[- ]x|resumo mensal|relatorio mensal)\b/.test(text) ? "monthly"

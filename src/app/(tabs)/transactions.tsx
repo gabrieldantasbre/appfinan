@@ -26,6 +26,7 @@ function Launches() {
   const motion = useMotionAllowed();
   const { accountId, transactionType } = useLocalSearchParams<{ accountId?: string; transactionType?: string }>();
   const [accountsOpen, setAccountsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [account, setAccount] = useState("all");
@@ -71,7 +72,8 @@ function Launches() {
   const tags = [...new Set([...data.savedTags, ...items.flatMap((item) => item.tags ?? [])])].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const selectable = filtered.filter((item) => !item.source);
   const selected = selectable.filter((item) => selection.has(item.id));
-  const hasFilters = account !== "all" || type !== "all" || category !== "all" || tag !== "all" || Boolean(search || cardFilter);
+  const filterCount = [account !== "all", type !== "all", category !== "all", tag !== "all", Boolean(cardFilter)].filter(Boolean).length;
+  const hasFilters = filterCount > 0 || Boolean(search);
   const cardNames = new Map(data.cards.map((card) => [card.id, card.name]));
 
   function clearFilters() { setAccount("all"); setType("all"); setCategory("all"); setTag("all"); setSearch(""); setCardFilter(""); setLimit(50); }
@@ -100,7 +102,7 @@ function Launches() {
   }
 
   if (!data.accounts.length && !data.transactions.length) return (
-    <LedgerScreen title="Lançamentos" subtitle="Seu dinheiro organizado, conta por conta.">
+    <LedgerScreen title="Lançamentos" subtitle="Receitas, despesas e transferências.">
       <View style={[d.panel, { paddingVertical: 28, alignItems: "center" }]}>
         <View style={{ padding: 20, backgroundColor: c.softGreen, borderRadius: 26 }}><Icon name="wallet-outline" size={42} color={c.green} /></View>
         <Text style={[d.heading, { textAlign: "center" }]}>Comece pelas suas contas</Text>
@@ -119,24 +121,32 @@ function Launches() {
   );
 
   return (
-    <LedgerScreen title="Lançamentos" subtitle="Receitas, despesas e transferências, do seu jeito.">
-      <View style={d.panel}>
+    <LedgerScreen title="Lançamentos">
+      <View style={[d.panel, { gap: 10 }]}>
         <View style={d.between}>
-          <View style={{ gap: 5 }}><Text style={d.muted}>Saldo Geral · hoje</Text><Text adjustsFontSizeToFit numberOfLines={1} style={[d.number, { fontSize: 27, color: c.text, fontWeight: "600" }]}>{money(totalBalance)}</Text></View>
-          <LedgerIconButton label={accountsOpen ? "Ocultar contas" : "Gerenciar contas"} icon="wallet-outline" active={accountsOpen} onPress={() => setAccountsOpen(!accountsOpen)} />
+          <View style={{ gap: 2 }}>
+            <Text style={d.muted}>Saldo geral · hoje</Text>
+            <Text adjustsFontSizeToFit numberOfLines={1} style={[d.heading, d.number]}>{money(totalBalance)}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Contas do extrato"
+            accessibilityState={{ expanded: accountsOpen }} onPress={() => setAccountsOpen((current) => !current)}
+            style={[d.row, d.chip, { gap: 6 }]}>
+            <Text style={d.body}>Contas</Text>
+            <Icon name={accountsOpen ? "chevron-up" : "chevron-down"} size={15} color={c.muted} />
+          </Pressable>
         </View>
-        <View style={d.between}>
+        {accountsOpen && <><View style={d.between}>
           <Text style={d.muted}>{data.accounts.length} {data.accounts.length === 1 ? "conta cadastrada" : "contas cadastradas"}</Text>
           <Pressable accessibilityRole="button" onPress={() => router.push("/account")} style={{ minHeight: 44, justifyContent: "center" }}><Text style={[d.body, { color: c.green }]}>+ Nova conta</Text></Pressable>
         </View>
-        {accountsOpen && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
           {data.accounts.map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Editar conta ${item.name}`} onPress={() => router.push({ pathname: "/account", params: { id: item.id } })}
             style={{ padding: 16, backgroundColor: c.inset, borderRadius: 18, width: 215, gap: 10 }}>
             <View style={d.row}><BankBadge bankId={item.bankId} icon={item.icon} /><Text numberOfLines={1} style={[d.body, d.grow]}>{item.name}</Text></View>
             <Text adjustsFontSizeToFit numberOfLines={1} style={[d.number, d.heading]}>{money(balances.get(item.id) ?? 0)}</Text>
             <Text style={d.muted}>{item.includeInTotal ? "Incluída no saldo geral" : "Fora do saldo geral"}</Text>
           </Pressable>)}
-        </ScrollView>}
+        </ScrollView></>}
       </View>
       <View style={d.panel}>
         <View style={d.between}>
@@ -145,9 +155,9 @@ function Launches() {
             ...(period !== "month" ? { date: cursor } : {}),
           } })} />
           <View style={[d.row, { gap: 7 }]}>
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: selecting }} onPress={() => { setSelecting(!selecting); setSelection(new Set()); }} style={[d.row, { minHeight: 44, gap: 6 }]}>
-              <Icon name={selecting ? "checkmark-circle" : "checkmark-circle-outline"} color={c.green} size={19} /><Text style={d.body}>{selecting ? "Cancelar" : "Selecionar"}</Text>
-            </Pressable>
+            <LedgerIconButton label={selecting ? "Cancelar seleção" : "Selecionar lançamentos"}
+              icon={selecting ? "close" : "checkmark-circle-outline"} active={selecting}
+              onPress={() => { setSelecting((current) => !current); setSelection(new Set()); }} />
             <LedgerIconButton label={order === "asc" ? "Ordenar mais recentes primeiro" : "Ordenar mais antigos primeiro"} icon="swap-vertical-outline"
               onPress={() => { setOrder(order === "asc" ? "desc" : "asc"); setLimit(50); }} />
           </View>
@@ -166,7 +176,17 @@ function Launches() {
           <LedgerIconButton label={period === "week" ? "Próxima semana" : "Próximo dia"} icon="chevron-forward"
             disabled={range.end === lastLaunchDay} onPress={() => stepPeriod(1)} />
         </View> : <LedgerMonthPicker />}
-        <View style={[d.row, { flexWrap: "wrap", alignItems: "flex-start", gap: 8 }]}>
+        <View style={d.between}>
+          <Pressable accessibilityRole="button" accessibilityLabel={filterCount ? `Filtros, ${filterCount} em uso` : "Filtros"}
+            accessibilityState={{ expanded: filtersOpen }} onPress={() => setFiltersOpen((current) => !current)}
+            style={[d.row, d.chip, filterCount > 0 && d.activeChip, { gap: 6 }]}>
+            <Icon name="options-outline" size={17} color={c.green} />
+            <Text style={d.body}>{filterCount ? `Filtros (${filterCount})` : "Filtros"}</Text>
+            <Icon name={filtersOpen ? "chevron-up" : "chevron-down"} size={14} color={c.muted} />
+          </Pressable>
+          <View style={d.row}>{hasFilters && <Pressable accessibilityRole="button" onPress={clearFilters} style={{ minHeight: 44, justifyContent: "center" }}><Text style={[d.muted, { color: c.green }]}>Limpar filtros</Text></Pressable>}<LedgerIconButton label="Buscar lançamentos" icon="search-outline" active={searchOpen} onPress={() => setSearchOpen(!searchOpen)} /></View>
+        </View>
+        {filtersOpen && <View style={[d.row, { flexWrap: "wrap", alignItems: "flex-start", gap: 8 }]}>
           <View style={[d.grow, { minWidth: 125 }]}><LedgerSelect compact label="Origem" value={account} onChange={(value) => { setAccount(value); setLimit(50); }} options={[
             { value: "all", label: "Todas as contas" }, ...data.accounts.map((item) => ({ value: item.id, label: item.name, leading: <BankBadge bankId={item.bankId} icon={item.icon} size={25} /> })),
             { value: "unassigned", label: "Sem conta" },
@@ -190,12 +210,9 @@ function Launches() {
               onChange={(value) => { setCardFilter(value === "all" ? "" : value); setLimit(50); }}
               options={[{ value: "all", label: "Todos os cartões" }, ...data.cards.map((item) => ({ value: item.id, label: item.name }))]} />
           </View>}
-        </View>
-        <View style={d.between}>
-          <Text style={d.muted}>{filtered.length} {filtered.length === 1 ? "lançamento" : "lançamentos"} no período</Text>
-          <View style={d.row}>{hasFilters && <Pressable accessibilityRole="button" onPress={clearFilters} style={{ minHeight: 44, justifyContent: "center" }}><Text style={[d.muted, { color: c.green }]}>Limpar filtros</Text></Pressable>}<LedgerIconButton label="Buscar lançamentos" icon="search-outline" active={searchOpen} onPress={() => setSearchOpen(!searchOpen)} /></View>
-        </View>
+        </View>}
         {searchOpen && <LedgerField label="Buscar lançamento" placeholder="Descrição, observação ou tag" value={search} onChangeText={(value) => { setSearch(value); setLimit(50); }} maxLength={100} returnKeyType="search" />}
+        <Text style={d.muted}>{filtered.length} {filtered.length === 1 ? "lançamento" : "lançamentos"} no período</Text>
         {selecting && <View style={{ padding: 14, borderRadius: 14, backgroundColor: c.inset, gap: 12 }}>
           <Text style={d.body}>{selected.length} selecionado(s)</Text>
           <LedgerButton title="Selecionar todos do filtro" outline disabled={busy || !selectable.length} onPress={() => setSelection(new Set(selectable.map((item) => item.id)))} />
@@ -219,6 +236,12 @@ function Launches() {
             const categoryInfo = getCategory(item.category, data.categories);
             const accountLabel = item.source === "investment" ? (origin?.name ?? destination?.name) :
               `${origin?.name ?? "Sem conta"}${destination ? ` → ${destination.name}` : ` · ${categoryInfo.label}`}`;
+            const detail = [
+              (item.paymentMethod === "credit" ? "Compra em " : "") + displayDate(item.date),
+              item.cardId ? cardNames.get(item.cardId) : undefined,
+              item.source === "salary" ? "Automático" : undefined,
+              item.occurrence ? occurrenceLabel(item) : undefined,
+            ].filter(Boolean).join(" · ");
             const balance = endOfDay.get(item.date);
             return <Fragment key={item.id}><Pressable accessibilityRole="button" accessibilityLabel={selecting ? `Selecionar ${item.description}` : item.source === "salary" ? "Ajustar salário no perfil" : `Editar ${item.description}`}
               accessibilityState={selecting ? { selected: selection.has(item.id), disabled: Boolean(item.source) } : undefined}
@@ -227,14 +250,11 @@ function Launches() {
               style={[d.row, { paddingVertical: 14, borderTopWidth: 1, borderTopColor: c.line, gap: 10, opacity: selecting && item.source ? 0.4 : 1 }]}>
               {selecting ? <Icon name={selection.has(item.id) ? "checkbox" : "square-outline"} color={c.green} size={24} />
                 : item.type === "transfer" && origin ? <BankBadge bankId={origin.bankId} icon={origin.icon} size={36} />
-                : <CategoryBadge icon={categoryInfo.icon} color={categoryInfo.color} size={36} />}
+                : <CategoryBadge icon={categoryInfo.icon} color={categoryInfo.color} size={36} subtle />}
               <View style={[d.grow, { gap: 4 }]}>
                 <Text numberOfLines={1} style={[d.body, { fontWeight: "600" }]}>{item.description}</Text>
                 <Text numberOfLines={1} style={d.muted}>{accountLabel}</Text>
-                {item.cardId && <Text numberOfLines={1} style={[d.muted, { color: c.purple }]}>{cardNames.get(item.cardId)}</Text>}
-                <Text style={[d.muted, { fontSize: 11 }]}>{item.paymentMethod === "credit" ? "Compra em " : ""}{displayDate(item.date)}{item.source === "salary" ? " · automático" : ""}</Text>
-                {item.occurrence && <Text style={[d.muted, { color: c.purple }]}>{occurrenceLabel(item)}</Text>}
-                {Boolean(item.tags?.length) && <Text numberOfLines={1} style={[d.muted, { color: c.purple }]}>{item.tags!.map((value) => `#${value}`).join(" ")}</Text>}
+                <Text numberOfLines={1} style={d.muted}>{detail}</Text>
               </View>
               <View style={{ alignItems: "flex-end", maxWidth: "42%", gap: 5 }}>
                 <Text adjustsFontSizeToFit numberOfLines={1} style={[d.body, d.number, { fontWeight: "600", color: item.type === "income" ? c.green : item.type === "transfer" ? c.purple : c.text }]}>{item.type === "income" ? "+" : item.type === "expense" ? "−" : "↔"} {money(item.amountCents)}</Text>
