@@ -1,15 +1,17 @@
+import { plannerAnswer } from "./planner.ts";
 import type { FinanceData } from "../../types";
 import { isISODate } from "../dates.ts";
 import { newId } from "../finance.ts";
 import {
   canUseDraft, clarifyDraft, executeProposal, prepareProposal, proposalConflict, resolveDraft, revertProposal, reviseDraft,
 } from "./actions.ts";
-import { parseAiIntent, type AiIntent } from "./intent.ts";
+import type { AiIntent } from "./intent.ts";
+import { chatIntent, clarifyChoices, nextQuestions, readContext, smallTalk, spokenText } from "./conversation.ts";
 import { READ_TOOLS, runInvestmentSimulation, runReadTool } from "./read.ts";
 import { quickReplies } from "./quick-replies.ts";
 import { containsPrivateCredential, normalizePermissions, safeChatText } from "./storage.ts";
 import {
-  AI_LIMITS, EMPTY_AI_STATE, hasAiPermission,
+  AI_LIMITS, AI_PERMISSIONS, EMPTY_AI_STATE, hasAiPermission,
   type AiCard, type AiCommand, type AiConversation, type AiMessage, type AiProposal, type FinanAIState,
 } from "./types.ts";
 
@@ -58,7 +60,11 @@ function attachProposal(state: FinanAIState, proposal: AiProposal) {
   const result = audit({ ...state, proposals }, time, "Proposta preparada", proposal);
   return appendMessage(result, {
     role: "assistant", time, proposalId: proposal.id,
-    text: proposal.status === "pending" ? "Confira os dados e confirme se quiser aplicar a alteração." : "Complete os dados para preparar a confirmação.",
+    text: proposal.status === "pending" ? "Preparei a proposta. Está tudo certo? Confira os dados antes de confirmar." :
+      proposal.notice === "Selecione a conta." ? "Qual conta você usou? Pode escrever o nome aqui." :
+      proposal.notice === "Selecione uma categoria ativa." ? "Em qual categoria esse lançamento entra?" :
+      proposal.notice === "Informe um valor válido, maior que zero." ? "Qual é o valor em reais?" :
+      "Falta um detalhe para eu preparar a proposta. " + (proposal.notice ?? "Confira os campos abaixo."),
   });
 }
 
@@ -66,6 +72,10 @@ function cleanedCard(card: AiCard): AiCard {
   return {
     title: safeChatText(card.title.slice(0, 150)),
     text: safeChatText(card.text.slice(0, 800)),
+    ...(card.summary && {summary:{
+      before:safeChatText(card.summary.before.slice(0,180)), cents:card.summary.cents,
+      after:safeChatText(card.summary.after.slice(0,240)),
+    }}),
     rows: card.rows?.slice(0, AI_LIMITS.rows).map(({ label, value, cents }) => ({
       label: safeChatText(label.slice(0, 160)),
       ...(value !== undefined && { value: safeChatText(value.slice(0, 220)) }),
@@ -95,25 +105,59 @@ function handleMessage(state: FinanAIState, data: FinanceData, command: Extract<
   const reply = (response: string, card?: AiCard, permission?: string, exportable?: boolean, choices?: AiMessage["choices"]) =>
     appendMessage(state, { role: "assistant", text: response, time, card, permission, exportable,
       ...(choices?.length && { choices }) });
+  const last = state.conversations.find(c => c.id === activeId)?.messages.at(-1);
+  const previous = last?.card && last.permission && hasAiPermission(state.permissions,last.permission) &&
+    !last.required?.some(id => !hasAiPermission(state.permissions,id)) ? last.context : undefined;
   state = appendMessage(state, { role: "user", text, time });
-  const intent = parseAiIntent(text, today);
+  const q = spokenText(text);
+  const social = smallTalk(q);
+  if (social) return reply(social.text,undefined,undefined,undefined,social.choices);
+  const planning = previous?.topic === "free" && /^(?:por que|pq|por que caiu|o que mudou|me explica melhor)$/.test(q)
+    ? "por que meu saldo livre mudou" : q;
+  const answer = plannerAnswer(planning, data, state.permissions, today);
+  const free = answer?.card && answer.permission === "balance" ? {topic:"free" as const, month:today.slice(0,7)} : undefined;
+  if (answer) return appendMessage(state, {
+    role:"assistant", time, text:answer.notice ?? "", permission:answer.permission, required:answer.required,
+    ...(answer.card && { card:cleanedCard(answer.card), context:free, choices:nextQuestions(free) ?? [
+      {label:"Livre hoje",text:"Quanto posso gastar hoje?"},
+      {label:"Esta semana",text:"Quais contas vencem nesta semana?"},
+      {label:"Orçamentos",text:"Como estão meus orçamentos?"},
+    ] }),
+  });
+  const awaitingName = (previous?.topic === "get_balance" || previous?.topic === "analyze_expenses") &&
+    !!previous.query && !last?.card?.summary;
+  const intent = chatIntent(q === "como estao meus gastos comparados ao mes anterior"
+    ? "Compare meus gastos com o mês passado" : text, today, previous, awaitingName);
 
   if (intent.kind === "simulation") return reply("", cleanedCard(runInvestmentSimulation(intent)));
   if (intent.kind === "read") {
     const permission = READ_TOOLS[intent.tool].permission;
-    if (!hasAiPermission(state.permissions, permission)) {
-      return reply("Ative o acesso correspondente nas permissões do Finan AI para fazer essa consulta.", undefined, permission);
+    const required = [permission];
+    if (intent.tool === "analyze_expenses" && intent.query) required.push("categories");
+    if (intent.tool === "get_invoices" && intent.details) required.push("transactions");
+    const denied = required.find(id => !hasAiPermission(state.permissions,id));
+    if (denied) {
+      const label = AI_PERMISSIONS.find(p => p.id === denied)?.label;
+      return reply("Ative o acesso “" + label + "” em Ajustes para eu conferir isso nos seus registros.", undefined, denied);
     }
     const month = isISODate(`${command.month}-01`) ? command.month : today.slice(0, 7);
-    const card = cleanedCard(runReadTool(intent, { data, today, month }));
-    return reply("", card, permission, intent.tool === "generate_report" && Boolean(card.rows?.length), quickReplies(intent, text, today));
+    const result = runReadTool(intent, { data, today, month });
+    const card = cleanedCard(result);
+    const context = readContext(intent,result.contextMonth ?? month,today);
+    const choices = nextQuestions(context) ?? quickReplies(intent,text,today);
+    return appendMessage(state,{role:"assistant",time,text:"",card,permission,required,context,
+      exportable:intent.tool === "generate_report" && Boolean(card.rows?.length),
+      ...(choices.length && {choices})});
   }
 
   if (intent.kind === "education" || intent.kind === "clarify" || intent.kind === "unsupported") {
-    const pending = state.proposals.find((item) => item.conversationId === activeId && item.status === "missing");
+    const pending = state.proposals.find((item) => item.id === last?.proposalId && item.conversationId === activeId && item.status === "missing");
     if (pending && canUseDraft(state.permissions, pending.draft)) {
       const fields = clarifyDraft(data, pending.draft, text);
       if (fields) return attachProposal(state, prepareProposal(data, activeId, reviseDraft(data, pending.draft, fields), now));
+    }
+    if (intent.kind === "unsupported" && intent.unmatched) {
+      return reply(intent.text,undefined,undefined,undefined,clarifyChoices);
     }
     const choices = quickReplies(intent, text, today);
     const response = intent.kind === "clarify" && choices.length ? "Qual destas solicitações você quer fazer primeiro?" : intent.text;
@@ -168,8 +212,9 @@ export function applyFinanAICommand(data: FinanceData, command: AiCommand, now: 
       const conversations = state.conversations.map((conversation) => ({
         ...conversation,
         messages: conversation.messages.map((message) =>
-          message.card && message.permission && !hasAiPermission(permissions, message.permission)
-            ? { ...message, card: undefined, choices: undefined, text: "Acesso a esta consulta foi revogado." }
+          message.card && message.permission && (!hasAiPermission(permissions, message.permission) ||
+            message.required?.some(id => !hasAiPermission(permissions, id)))
+            ? { ...message, card: undefined, context:undefined, choices: undefined, text: "Acesso a esta consulta foi revogado." }
             : message),
       }));
       return withState(audit({ ...state, permissions, conversations }, time, "Permissões do Finan AI atualizadas"));

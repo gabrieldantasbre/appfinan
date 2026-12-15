@@ -17,6 +17,15 @@ import { PageHeading } from "../../components/PageHeading";
 import { useTheme } from "../../theme";
 import type { FinanceData } from "../../types";
 
+const profileSettingKeys = [
+  "name",
+  "monthlyBudgetCents",
+  "hideAmounts",
+  "monthlySalaryCents",
+  "salaryDay",
+  "salaryAccountId",
+] as const satisfies readonly (keyof FinanceData["settings"])[];
+
 function formValues(settings: FinanceData["settings"]) {
   return {
     source: settings,
@@ -62,10 +71,11 @@ export default function ProfileScreen() {
     } finally { setAccountBusy(false); }
   }
   const [draft, setDraft] = useState(() => formValues(data.settings));
-  const sameSettings = (Object.keys(data.settings) as (keyof FinanceData["settings"])[])
-    .every((key) => ["theme", "launchOrder", "launchPeriod", "dailyBalance"].includes(key) || draft.source[key] === data.settings[key]);
-  const activeDraft =
-    sameSettings ? draft : formValues(data.settings);
+  let activeDraft = draft;
+  if (profileSettingKeys.some((key) => draft.source[key] !== data.settings[key])) {
+    activeDraft = formValues(data.settings);
+    setDraft(activeDraft);
+  }
   const { name, budget, hidden, salary, salaryDay, salaryAccountId } = activeDraft;
   const setName = (name: string) => setDraft({ ...activeDraft, name });
   const setBudget = (budget: string) => setDraft({ ...activeDraft, budget });

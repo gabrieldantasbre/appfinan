@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView,
+  KeyboardAvoidingView, Platform, Pressable, ScrollView,
   StyleSheet, Text, View,
 } from "react-native";
 import { analysisShortcuts } from "../lib/finan-ai/analysis-shortcuts";
@@ -12,6 +12,7 @@ import { FinanAIActivity, FinanAIHistory, FinanAISettings } from "./FinanAIOptio
 import { FinanAIProposalCard } from "./FinanAIProposalCard";
 import { FinanAIReportExport } from "./FinanAIReportExport";
 import { LedgerError, LedgerIconButton, useLedgerTheme } from "./ledger-ui";
+import { LoadingBars } from "./Motion";
 import { Icon, type IconName } from "./ui";
 
 type Section = "chat" | "history" | "settings" | "activity";
@@ -38,6 +39,8 @@ const sections = [
 ] as const satisfies readonly { id: Section; title: string }[];
 
 const suggestions: readonly { label: string; text: string; icon: IconName; permission?: string }[] = [
+  { label: "Livre hoje", text: "Quanto posso gastar hoje?", icon: "wallet-outline", permission: "balance" },
+  { label: "Orçamentos", text: "Como estão meus orçamentos?", icon: "pie-chart-outline", permission: "budget" },
   { label: "Analisar meus gastos", text: "Analise meus gastos este mês", icon: "pie-chart-outline", permission: "transactions" },
   { label: "Consultar meu saldo", text: "Qual é meu saldo?", icon: "wallet-outline", permission: "balance" },
   { label: "Registrar uma despesa", text: "Registrar uma despesa", icon: "receipt-outline", permission: "create-transaction" },
@@ -141,7 +144,9 @@ export function FinanAIChat({ panel = false, initialSection = "chat", initialInp
                   <Icon name="sparkles-outline" size={27} color={c.green} />
                 </View>
                 <Text accessibilityRole="header" style={[d.title, styles.welcomeTitle]}>Como posso ajudar você hoje?</Text>
-                <Text style={d.body}>Faça uma pergunta sobre finanças ou comece com uma sugestão.</Text>
+                <Text style={d.body}>{hasAiPermission(state.permissions,"transactions")
+                  ? "Experimente perguntar “Pra onde foi meu dinheiro?” e depois “E no mês passado?”."
+                  : "Podemos conversar sobre como organizar as contas. Para consultar seus números, escolha os acessos em Ajustes."}</Text>
                 <View style={styles.suggestions}>
                   {suggestions.filter((item) => !item.permission || hasAiPermission(state.permissions, item.permission))
                     .map(({ label, text, icon }) => (
@@ -163,11 +168,11 @@ export function FinanAIChat({ panel = false, initialSection = "chat", initialInp
             )}
             {messages.map((message) => (
               <FinanAIMessage key={message.id} message={message} onSettings={() => setSection("settings")}
-                onChoice={(value) => void submit(value)} choicesEnabled={enabled} />
+                onChoice={(value) => void submit(value)} latest={message === messages.at(-1)} choicesEnabled={enabled} />
             ))}
             {(!ready || busy) && (
               <View style={d.row}>
-                <ActivityIndicator size="small" color={c.green} />
+                <LoadingBars color={c.green} />
                 <Text accessibilityLiveRegion="polite" style={d.muted}>{ready ? "Processando…" : "Abrindo suas conversas…"}</Text>
               </View>
             )}
@@ -214,19 +219,23 @@ export function FinanAIChat({ panel = false, initialSection = "chat", initialInp
   );
 }
 
-function FinanAIMessage({ message, onSettings, onChoice, choicesEnabled }: {
-  message: AiMessage; onSettings: () => void; onChoice: (value: string) => void; choicesEnabled: boolean;
+function FinanAIMessage({ message, onSettings, onChoice, choicesEnabled, latest }: {
+  message: AiMessage; onSettings: () => void; onChoice: (value: string) => void; choicesEnabled: boolean; latest: boolean;
 }) {
   const { c, d } = useLedgerTheme();
-  const { money } = useFinance();
+  const { money, data } = useFinance();
   const { state } = useFinanAI();
   const fromUser = message.role === "user";
   const proposal = message.proposalId ? state.proposals.find((item) => item.id === message.proposalId) : undefined;
-  const allowed = !message.permission || hasAiPermission(state.permissions, message.permission);
+  const allowed = (!message.permission || hasAiPermission(state.permissions, message.permission)) &&
+    !message.required?.some(id => !hasAiPermission(state.permissions,id));
+  const peak = Math.max(0,...message.card?.rows?.map(r => Math.abs(r.cents ?? 0)) ?? []);
+  const summary = allowed && message.card?.summary;
 
   return (
     <View style={[styles.message, fromUser ? styles.userMessage : styles.assistantMessage]}>
       {!!message.text && <FinanAIChatBubble text={message.text} fromUser={fromUser} />}
+      {summary && <FinanAIChatBubble text={summary.before + money(summary.cents) + summary.after} />}
       {message.card && allowed && (
         <View style={[styles.answerCard, { backgroundColor: c.surface, borderColor: c.line }]}>
           <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[d.body, styles.messageAuthor]}>
@@ -235,7 +244,12 @@ function FinanAIMessage({ message, onSettings, onChoice, choicesEnabled }: {
           {!!message.card.text && <Text style={d.muted}>{message.card.text}</Text>}
           {message.card.rows?.map((row, index) => (
             <View key={`${row.label}-${index}`} style={[d.between, styles.answerRow, { borderColor: c.line }]}>
-              <Text style={[d.muted, styles.answerLabel]}>{row.label}</Text>
+              <View style={styles.answerLabel}>
+                <Text style={d.muted}>{row.label}</Text>
+                {!data.settings.hideAmounts && peak > 0 && row.cents !== undefined && (message.card?.rows?.length ?? 0) > 1 &&
+                  <View style={{ marginTop:4, height:4, borderRadius:2, backgroundColor:row.cents < 0 ? c.red : c.green,
+                    width:`${Math.abs(row.cents) / peak * 100}%` }} />}
+              </View>
               <Text style={[d.body, d.number]}>{row.cents === undefined ? row.value : money(row.cents)}</Text>
             </View>
           ))}
@@ -247,7 +261,7 @@ function FinanAIMessage({ message, onSettings, onChoice, choicesEnabled }: {
           <Text style={[d.muted, { color: c.green }]}>Conferir permissões</Text>
         </Pressable>
       )}
-      {allowed && message.choices && message.choices.length > 0 && (
+      {latest && allowed && message.choices && message.choices.length > 0 && (
         <View style={styles.suggestions} accessibilityLabel="Opções de resposta">
           {message.choices.map(({ label, text }, index) => (
             <Pressable key={index} accessibilityRole="button" accessibilityLabel={label} disabled={!choicesEnabled}

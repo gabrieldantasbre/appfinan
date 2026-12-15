@@ -1,12 +1,16 @@
+import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { Linking, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { LedgerButton, LedgerError, LedgerScreen, useLedgerTheme } from "../../components/ledger-ui";
 import { PageHeading } from "../../components/PageHeading";
 import { Icon, type IconName } from "../../components/ui";
+import { alertNames } from "../../lib/preferences";
+import { CARD_BILL_CRITICAL_SHARE, CARD_BILL_WARNING_SHARE } from "../../lib/card-overview";
+import { monthLabel } from "../../lib/finance";
 import { reminderPermission, sendTestReminder, supportsReminders } from "../../lib/mobile-notifications";
 import { useFinance } from "../../state/FinanceProvider";
 import { useReminders } from "../../state/RemindersProvider";
-import type { ReminderPreferences } from "../../types";
+import type { ReminderPreferences, SmartAlert } from "../../types";
 
 function Timing<T extends number>({ title, value, options, disabled, onChange }: {
   title: string;
@@ -58,11 +62,49 @@ function ReminderCard({ title, detail, icon, value, disabled, onChange, children
   );
 }
 
-export default function NotificationsScreen() {
+const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
+
+function CardForecastAlert() {
+  const { c, d } = useLedgerTheme();
+  const { cardsOverview, data, money } = useFinance();
+  const { alert, nextMonth, salaryCents, salaryShare, totals } = cardsOverview;
+  const tone = alert === "critical" ? c.red : alert === "high" ? c.warning : c.green;
+  const title = alert === "critical" ? "Alerta crítico de faturas" : alert === "high" ? "Faturas próximas comprometem o salário" : "Faturas do próximo mês";
+  return (
+    <View style={[d.panel, alert && { borderColor: tone, backgroundColor: alert === "critical" ? c.redLight : c.warningSurface }]}>
+      <View style={d.row}>
+        <Icon name={alert ? "alert-circle-outline" : "card-outline"} color={tone} size={24} />
+        <View style={d.grow}>
+          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[d.heading, { color: tone }]}>{title}</Text>
+          <Text style={d.muted}>A pagar em {monthLabel(nextMonth)}</Text>
+        </View>
+      </View>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={[d.title, d.number]}>{money(totals.nextDueCents)}</Text>
+      {salaryShare === null ? (
+        <Text style={d.body}>Cadastre seu salário mensal no Perfil para receber um alerta quando as faturas comprometerem uma parte alta da sua renda.</Text>
+      ) : (
+        <>
+          {!data.settings.hideAmounts && (
+            <Text style={d.body}>{percent.format(Math.floor(salaryShare * 1000) / 1000)} do salário mensal de {money(salaryCents)}.</Text>
+          )}
+          <Text style={d.muted}>O aviso aparece a partir de {percent.format(CARD_BILL_WARNING_SHARE)} do salário mensal e fica crítico a partir de {percent.format(CARD_BILL_CRITICAL_SHARE)}.</Text>
+          {!alert && <Text style={d.muted}>Nenhum alerta ativo para esse mês.</Text>}
+        </>
+      )}
+      <View style={d.between}>
+        <LedgerButton title="Ver cartões" icon="card-outline" outline onPress={() => router.navigate("/cards")} />
+        {salaryShare === null && <LedgerButton title="Configurar salário" outline onPress={() => router.navigate("/profile")} />}
+      </View>
+    </View>
+  );
+}
+
+function ReminderSettings() {
   const { c, d } = useLedgerTheme();
   const { data, demo, updateSettings } = useFinance();
   const { permission, error: syncError, refresh } = useReminders();
   const { reminders } = data.settings;
+  const enabled: SmartAlert[] = reminders.smart ?? (reminders.payments ? ["invoices"] : []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -92,22 +134,9 @@ export default function NotificationsScreen() {
     });
   }
 
-  if (!supportsReminders) return (
-    <LedgerScreen maxWidth={740}>
-      <PageHeading title="Notificações" />
-      <View style={d.panel}>
-        <View style={d.row}>
-          <Icon name="phone-portrait-outline" size={24} color={c.green} />
-          <Text accessibilityRole="header" style={d.heading}>Lembretes no celular</Text>
-        </View>
-        <Text style={d.body}>Abra o Finan no Android ou iPhone para configurar as notificações da Agenda.</Text>
-      </View>
-    </LedgerScreen>
-  );
-
   return (
-    <LedgerScreen maxWidth={740}>
-      <PageHeading title="Notificações" subtitle="Escolha quais lembretes da Agenda receber no celular." />
+    <>
+      <Text accessibilityRole="header" style={d.heading}>Lembretes da Agenda no celular</Text>
       {demo && <Text style={d.muted}>Saia da demonstração para alterar as notificações.</Text>}
       <View style={d.panel}>
         <View style={d.row}>
@@ -144,13 +173,39 @@ export default function NotificationsScreen() {
           options={[[15, "15 min"], [30, "30 min"], [60, "1 hora"]]} disabled={demo || busy}
           onChange={(appointmentMinutes) => save({ appointmentMinutes })} />
       </ReminderCard>
-      <ReminderCard title="Contas e faturas" detail="Receba um lembrete às 9h sobre pagamentos em aberto."
+      <View style={d.panel}>
+        <Timing title="Horário dos avisos financeiros" value={reminders.hour ?? 9}
+          options={[[7,"7h"],[9,"9h"],[12,"12h"],[18,"18h"],[20,"20h"]]} disabled={busy || demo} onChange={hour => save({hour})} />
+        <Timing title="Antecedência para contas e faturas" value={reminders.paymentDays}
+          options={[[0,"No dia"],[1,"1 dia antes"],[3,"3 dias antes"]]} disabled={busy || demo} onChange={paymentDays => save({paymentDays})} />
+      </View>
+      <ReminderCard title="Contas" detail="Receba um aviso sobre pagamentos em aberto."
         icon="receipt-outline" value={reminders.payments} disabled={demo || busy}
-        onChange={(value) => save({ payments: value }, value)}>
-        <Timing title="Avisar sobre o vencimento" value={reminders.paymentDays}
-          options={[[0, "No dia"], [1, "1 dia antes"], [3, "3 dias antes"]]} disabled={demo || busy}
-          onChange={(paymentDays) => save({ paymentDays })} />
-      </ReminderCard>
+        onChange={(value) => save({ payments: value, smart:enabled }, value)}>{null}</ReminderCard>
+      {(Object.keys(alertNames) as SmartAlert[]).map(k => <View style={[d.panel,d.row]} key={k}>
+        <Text style={[d.body,d.grow]}>{alertNames[k]}</Text>
+        <Switch accessibilityLabel={alertNames[k]} value={enabled.includes(k)} disabled={demo || busy}
+          onValueChange={value => save({smart:value ? [...enabled,k] : enabled.filter(v => v !== k)},value)} />
+      </View>)}
+    </>
+  );
+}
+
+export default function NotificationsScreen() {
+  const { c, d } = useLedgerTheme();
+  return (
+    <LedgerScreen maxWidth={740}>
+      <PageHeading title="Alertas" />
+      <CardForecastAlert />
+      {supportsReminders ? <ReminderSettings /> : (
+        <View style={d.panel}>
+          <View style={d.row}>
+            <Icon name="phone-portrait-outline" size={24} color={c.green} />
+            <Text accessibilityRole="header" style={[d.heading, d.grow]}>Lembretes da Agenda no celular</Text>
+          </View>
+          <Text style={d.body}>Abra o Finan no Android ou iPhone para configurar os lembretes da Agenda.</Text>
+        </View>
+      )}
     </LedgerScreen>
   );
 }

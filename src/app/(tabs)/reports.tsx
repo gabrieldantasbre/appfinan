@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { AdvancedReport } from "../../components/AdvancedReport";
 import { CategoryReport } from "../../components/CategoryReport";
 import { LedgerButton, LedgerMonthPicker, useLedgerTheme } from "../../components/ledger-ui";
 import { PageHeading } from "../../components/PageHeading";
@@ -11,6 +12,7 @@ import { useFinance } from "../../state/FinanceProvider";
 import { layout } from "../../theme";
 
 const views = [
+  { id: "advanced", label: "Evolução", icon: "trending-up-outline" },
   { id: "ai", label: "Modo IA", icon: "sparkles-outline" },
   { id: "categories", label: "Categorias", icon: "pie-chart-outline" },
 ] as const;
@@ -20,7 +22,7 @@ export default function ReportsScreen() {
   const { desktop } = useNavigationLayout();
   const { demo, salaryError, refreshSalary } = useFinance();
   const { view: requestedView } = useLocalSearchParams<{ view?: string }>();
-  const view = requestedView === "categories" ? "categories" : "ai";
+  const view = requestedView === "categories" ? "categories" : requestedView === "advanced" ? "advanced" : "ai";
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={d.screen}>
       <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -45,6 +47,7 @@ export default function ReportsScreen() {
         <View style={[styles.body, view !== "ai" && styles.hidden]}>
           <ReportAnalysis />
         </View>
+        {view === "advanced" && <ScrollView style={styles.body} contentContainerStyle={[styles.inner, styles.categories]}><AdvancedReport /></ScrollView>}
         <ScrollView style={[styles.body, view !== "categories" && styles.hidden]}
           contentContainerStyle={[styles.inner, styles.categories]}>
           <CategoryReport />

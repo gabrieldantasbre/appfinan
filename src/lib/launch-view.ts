@@ -34,5 +34,6 @@ export function shiftLaunchPeriod(day: string, period: Exclude<LaunchPeriod, "mo
 
 export function sortLaunches(items: readonly Transaction[], order: FinanceData["settings"]["launchOrder"]) {
   const direction = order === "asc" ? 1 : -1;
-  return [...items].sort((a, b) => direction * (a.date.localeCompare(b.date) || a.id.localeCompare(b.id)));
+  return [...items].sort((a, b) => direction * (
+    (a.invoiceDate ?? a.date).localeCompare(b.invoiceDate ?? b.date) || a.id.localeCompare(b.id)));
 }

@@ -56,11 +56,11 @@ export default function GoalsScreen() {
         >
           {money(saved)}
         </Text>
-        <Progress
+        {!data.settings.hideAmounts && <Progress
           value={target ? saved / target : 0}
           color={colors.green}
           background={colors.line}
-        />
+        />}
         <Text style={{ fontSize: 14, color: colors.muted }}>
           {target
             ? `de ${money(target)} planejados`

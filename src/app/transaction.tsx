@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Pressable, Switch, Text, View } from "react-native";
 import {
   BankBadge, LedgerButton, LedgerError, LedgerField, LedgerIconButton, LedgerScreen,
@@ -7,13 +7,15 @@ import {
 } from "../components/ledger-ui";
 import { CategoryBadge, confirmAction, Icon } from "../components/ui";
 import { initialSchedule, LaunchSchedule, parseSchedule, type ScheduleDraft } from "../components/LaunchSchedule";
+import { InstallmentInvoices } from "../components/InstallmentInvoices";
+import { invoiceAdjustment } from "../lib/transactions";
 import { categoryIcons, categoryLabel, isCategoryArchived } from "../lib/categories";
 import {
   displayDate, invoiceDueDate, isFuturePendingOccurrence, isISODate, maskDate, moneyInput, monthLabel, newId,
   occurrenceLabel, parseDate, parseMoney, shiftMonth, transactionMonth,
 } from "../lib/finance";
 import { useFinance } from "../state/FinanceProvider";
-import type { ExpenseKind, TransactionType } from "../types";
+import type { ExpenseKind, FirstInvoice, TransactionType } from "../types";
 
 const paymentOptions = {
   other: "À vista / outros",
@@ -25,8 +27,8 @@ type PaymentOption = keyof typeof paymentOptions;
 
 export default function TransactionForm() {
   const { c, d } = useLedgerTheme();
-  const { id, type: requestedType, accountId: requestedAccount, date: requestedDate, pending, payment, cardId: requestedCard } =
-    useLocalSearchParams<{ id?: string; type?: string; accountId?: string; date?: string; pending?: string; payment?: PaymentOption; cardId?: string }>();
+  const { id, fixed, type: requestedType, accountId: requestedAccount, date: requestedDate, pending, payment, cardId: requestedCard } =
+    useLocalSearchParams<{ id?: string; fixed?: string; type?: string; accountId?: string; date?: string; pending?: string; payment?: PaymentOption; cardId?: string }>();
   const { data, today, saveTransaction, deleteTransaction, setMonth, setAgendaPeriod } = useFinance();
   const existing = data.transactions.find((item) => item.id === id);
   const fromAgenda = !existing && pending === "1";
@@ -38,7 +40,7 @@ export default function TransactionForm() {
   const [description, setDescription] = useState(existing?.description ?? "");
   const [amount, setAmount] = useState(existing ? moneyInput(existing.amountCents) : "");
   const [date, setDate] = useState(displayDate(existing?.date ?? (requestedDate && isISODate(requestedDate) ? requestedDate : today)));
-  const [paid, setPaid] = useState(existing ? existing.status === "paid" : !fromAgenda && defaultPayment === "other");
+  const [paid, setPaid] = useState(existing ? existing.status === "paid" : !fixed && !fromAgenda && defaultPayment === "other");
   const [paymentOption, setPaymentOption] = useState<PaymentOption>(existing
     ? existing.paymentMethod ?? existing.expenseKind ?? "other" : defaultPayment);
   const [cardId, setCardId] = useState(initialCard?.id ?? "");
@@ -50,21 +52,30 @@ export default function TransactionForm() {
   const [tags, setTags] = useState(existing?.tags?.join(", ") ?? "");
   const [showNote, setShowNote] = useState(Boolean(existing?.note));
   const [showTags, setShowTags] = useState(Boolean(existing?.tags?.length));
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"save" | "another" | "delete" | "series" | null>(null);
+  const busy = pendingAction !== null;
   const saving = useRef(false);
   const [error, setError] = useState("");
-  const [schedule, setSchedule] = useState(initialSchedule);
+  const [schedule, setSchedule] = useState<ScheduleDraft>(fixed ? { ...initialSchedule, mode: "fixed" } : initialSchedule);
+  const [following, setFollowing] = useState(false);
+  const [firstInvoice, setFirstInvoice] = useState<FirstInvoice>("next");
+  const [adjustSeries, setAdjustSeries] = useState(false);
   const canSchedule = type !== "transfer" && !existing?.occurrence;
   const mode = canSchedule ? schedule.mode : "single";
   const isCredit = type === "expense" && paymentOption === "credit";
   const expenseKind = type === "expense" && (paymentOption === "bill" || paymentOption === "personal-debt") ? paymentOption : undefined;
   const card = data.cards.find((item) => item.id === cardId);
-  const paymentLabel = mode !== "single"
+  const paymentLabel = isCredit && mode === "installment" ? "Primeira parcela já paga" : mode !== "single"
     ? type === "income" ? "Primeiro lançamento recebido" : "Primeiro lançamento pago"
     : isCredit ? "Fatura já foi paga" : type === "income" ? "Lançamento recebido" : type === "transfer" ? "Transferência realizada" : "Lançamento pago";
   const activeAccountId = data.accounts.some((account) => account.id === accountId) ? accountId : data.accounts[0]?.id ?? "";
   const parsedDate = parseDate(date);
-  const previewInvoice = card && parsedDate && (existing?.cardId === card.id && existing.date === parsedDate
+  const monthlyCredit = isCredit && mode === "installment" && schedule.interval === "monthly";
+  const adjustment = useMemo(() => existing && isCredit && existing.cardId === card?.id && existing.date === parsedDate
+    ? invoiceAdjustment(data, existing) : null, [data, existing, isCredit, card, parsedDate]);
+  const adjustInvoices = adjustSeries && !!adjustment;
+  const previewInvoice = adjustInvoices && existing ? adjustment.dates.get(existing.id)
+    : card && parsedDate && (existing?.cardId === card.id && existing.date === parsedDate
     ? existing.invoiceDate : invoiceDueDate(parsedDate, card));
   const accountOptions = data.accounts.map((account) => ({
     value: account.id, label: account.name, leading: <BankBadge bankId={account.bankId} icon={account.icon} size={26} />,
@@ -84,6 +95,8 @@ export default function TransactionForm() {
 
   function selectCard(nextId: string) {
     setCardId(nextId);
+    setFirstInvoice("next");
+    setAdjustSeries(false);
     const paymentAccount = data.cards.find((item) => item.id === nextId)?.paymentAccountId;
     if (paymentAccount) setAccountId(paymentAccount);
   }
@@ -102,9 +115,10 @@ export default function TransactionForm() {
     if (!categoryId) return setError("Crie ou restaure uma categoria na aba Categorias para salvar o lançamento.");
     if (tagList.length > 10 || tagList.some((tag) => tag.length > 24)) return setError("Use até 10 tags, com no máximo 24 caracteres cada.");
     saving.current = true;
-    setBusy(true); setError("");
+    setPendingAction(another ? "another" : "save"); setError("");
     try {
       const plan = canSchedule ? parseSchedule(schedule) : undefined;
+      if (plan?.kind === "installment" && monthlyCredit) plan.firstInvoice = firstInvoice;
       const saved = await saveTransaction({
         id: existing?.id ?? newId(), type, description: description.trim(), amountCents,
         category: categoryId, date: iso,
@@ -116,23 +130,23 @@ export default function TransactionForm() {
         ...(note.trim() ? { note: note.trim() } : {}),
         ...(tagList.length ? { tags: tagList } : {}),
         ...(existing?.occurrence ? { occurrence: existing.occurrence } : {}),
-      }, plan);
+      }, plan, adjustInvoices ? "nextInvoice" : following ? "following" : undefined);
       const savedMonth = transactionMonth(saved);
       setMonth(savedMonth);
       if (fromAgenda) setAgendaPeriod(saved.invoiceDate ?? (isCredit ? savedMonth : saved.date));
       if (another) { setDescription(""); setAmount(""); setNote(""); setTags(""); }
       else router.back();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível salvar. Tente novamente."); }
-    finally { saving.current = false; setBusy(false); }
+    finally { saving.current = false; setPendingAction(null); }
   }
 
   async function remove(cancelFollowing = false) {
     if (!existing || saving.current) return;
     saving.current = true;
-    setBusy(true); setError("");
+    setPendingAction(cancelFollowing ? "series" : "delete"); setError("");
     try { await deleteTransaction(existing.id, cancelFollowing); router.back(); }
     catch { setError("Não foi possível excluir o lançamento."); }
-    finally { saving.current = false; setBusy(false); }
+    finally { saving.current = false; setPendingAction(null); }
   }
 
   if (!data.accounts.length) return (
@@ -165,7 +179,12 @@ export default function TransactionForm() {
           ))}
         </View>
         {existing?.occurrence && (
-          <Text style={d.muted}>{occurrenceLabel(existing)} · As alterações valem só para este lançamento.</Text>
+          existing.occurrence.kind === "fixed" && existing.status === "pending" ?
+            <LedgerSelect label="Aplicar alterações" value={following ? "all" : "one"} onChange={v => setFollowing(v === "all")}
+              options={[{ value: "one", label: "Só esta ocorrência" }, { value: "all", label: "Esta e próximas pendências (exceto data e baixa)" }]} />
+            : <Text style={d.muted}>{occurrenceLabel(existing)} · {adjustInvoices
+              ? "Os vencimentos serão ajustados em toda a compra. Os demais campos valem só para esta parcela."
+              : "As alterações valem só para este lançamento."}</Text>
         )}
         <LedgerField label={expenseKind === "personal-debt" ? "Pessoa a pagar" : "Descrição"}
           placeholder={expenseKind === "personal-debt" ? "Ex.: Ana" : expenseKind === "bill" ? "Ex.: Conta de energia" : "Adicione uma descrição para o lançamento"}
@@ -175,11 +194,11 @@ export default function TransactionForm() {
             <LedgerField label={mode === "installment" ? "Valor total (R$)" : mode === "fixed" ? "Valor por lançamento (R$)" : "Valor (R$)"} placeholder="0,00" value={amount} onChangeText={(value) => { setAmount(value); setError(""); }} keyboardType="decimal-pad" maxLength={18} />
           </View>
           <View style={d.grow}>
-            <LedgerField label={mode !== "single" ? "Data inicial" : isCredit ? "Data da compra" : expenseKind ? "Vencimento" : fromAgenda && type === "income" ? "Data prevista" : "Data"} placeholder="DD/MM/AAAA" value={date} onChangeText={(value) => { setDate(maskDate(value)); setError(""); }} keyboardType="number-pad" maxLength={10} />
+            <LedgerField label={mode === "fixed" ? isCredit ? "Primeira compra" : "1º vencimento" : mode !== "single" ? "Data inicial" : isCredit ? "Data da compra" : expenseKind ? "Vencimento" : fromAgenda && type === "income" ? "Data prevista" : "Data"} placeholder="DD/MM/AAAA" value={date} onChangeText={(value) => { setDate(maskDate(value)); setError(""); }} keyboardType="number-pad" maxLength={10} />
           </View>
         </View>
         {canSchedule && (
-          <LaunchSchedule draft={schedule} onChange={changeSchedule} startDate={parsedDate} />
+          <LaunchSchedule draft={schedule} onChange={changeSchedule} startDate={parsedDate} showDates={!monthlyCredit} />
         )}
         <View style={d.row}>
           <Switch
@@ -226,11 +245,18 @@ export default function TransactionForm() {
               { value: "", label: "Sem cartão vinculado" },
               ...data.cards.map((item) => ({ value: item.id, label: item.name })),
             ]} /> : <LedgerButton title="Cadastrar cartão" icon="add" outline onPress={() => router.push("/card")} />}
-            <Text style={d.muted}>{card
+            {adjustment && <View style={d.row}>
+              <Switch accessibilityLabel="Ajustar faturas desta compra" value={adjustInvoices} onValueChange={setAdjustSeries} />
+              <Text style={[d.body, d.grow]}>Ajustar faturas desta compra para {displayDate(adjustment.first)} a {displayDate(adjustment.last)}</Text>
+            </View>}
+            {monthlyCredit && card && parsedDate
+              ? <InstallmentInvoices date={parsedDate} card={card} count={Number(schedule.installments)}
+                  value={firstInvoice} onChange={setFirstInvoice} />
+              : <Text style={d.muted}>{card
               ? previewInvoice ? `${mode === "single" ? "Vencimento da fatura" : "Vencimento da primeira fatura"} · ${displayDate(previewInvoice)}`
                 : "O vencimento segue o fechamento e o dia de pagamento do cartão."
-              : parsedDate && mode === "single" ? `Fatura de ${monthLabel(shiftMonth(parsedDate.slice(0, 7), 1))}. Vincule um cartão para definir o vencimento.`
-                : "Vincule um cartão para definir o vencimento na Agenda."}</Text>
+              : parsedDate && (mode === "single" || monthlyCredit) ? `Fatura de ${monthLabel(shiftMonth(parsedDate.slice(0, 7), 1))}. Vincule um cartão para definir o vencimento.`
+                : "Vincule um cartão para definir o vencimento na Agenda."}</Text>}
           </>}
         </View>}
         <View style={[d.row, { gap: 18 }]}>
@@ -250,16 +276,16 @@ export default function TransactionForm() {
         </>}
         <LedgerError text={error} />
         <View style={d.divider} />
-        <View style={[d.row, { justifyContent: "space-around" }]}>
-          <LedgerIconButton label={existing ? "Excluir lançamento" : "Cancelar lançamento"} icon={existing ? "trash-outline" : "close"} disabled={busy}
-            onPress={() => existing ? confirmAction("Excluir lançamento?", `O registro “${existing.description}” será removido.`, "Excluir", () => void remove()) : router.back()} />
-          <LedgerIconButton label="Salvar lançamento" icon="checkmark" large active busy={busy} onPress={() => void save()} />
-          {!existing ? <LedgerIconButton label="Salvar e criar outro" icon="add-circle-outline" disabled={busy} onPress={() => void save(true)} /> : <View style={{ width: 44 }} />}
-        </View>
-        <Text style={[d.muted, { textAlign: "center" }]}>Toque no botão verde para salvar</Text>
+        <LedgerButton title="Salvar lançamento" icon="checkmark" disabled={busy} busy={pendingAction === "save"} onPress={() => void save()} />
+        {!existing && <LedgerButton title="Salvar e criar outro" icon="add-circle-outline" outline
+          disabled={busy} busy={pendingAction === "another"} onPress={() => void save(true)} />}
+        <LedgerButton title={existing ? "Excluir lançamento" : "Cancelar lançamento"} outline destructive={!!existing}
+          icon={existing ? "trash-outline" : "close"} disabled={busy} busy={pendingAction === "delete"}
+          onPress={() => existing ? confirmAction("Excluir lançamento?", `O registro “${existing.description}” será removido.`, "Excluir", () => void remove()) : router.back()} />
         {existing?.occurrence && data.transactions.some((item) => isFuturePendingOccurrence(item, existing)) && (
           <LedgerButton
             title="Cancelar próximas pendências da série"
+            busy={pendingAction === "series"}
             outline
             disabled={busy}
             onPress={() => confirmAction(

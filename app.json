@@ -34,7 +34,8 @@
       "expo-sharing",
       "expo-font",
       "expo-secure-store",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-status-bar"
     ],
     "extra": {
       "router": {

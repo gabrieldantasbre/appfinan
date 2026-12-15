@@ -1,5 +1,5 @@
 import { isISODate } from "../dates.ts";
-import { AI_LIMITS, AI_PERMISSIONS, type AiPermissions, type FinanAIState } from "./types.ts";
+import { AI_LIMITS, AI_PERMISSIONS, CHAT_TOPICS, type AiPermissions, type FinanAIState } from "./types.ts";
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -40,16 +40,29 @@ export function safeChatText(value: string) {
 
 function validCard(value: unknown) {
   return record(value) && text(value.title, 150) && text(value.text, 800) &&
+    (value.summary === undefined || (record(value.summary) && text(value.summary.before, 180) &&
+      number(value.summary.cents) && text(value.summary.after, 240))) &&
     (value.rows === undefined || (Array.isArray(value.rows) && value.rows.length <= AI_LIMITS.rows &&
       value.rows.every((row) => record(row) && text(row.label, 160) &&
         optional(row.value, (item): item is string => text(item, 220)) && optional(row.cents, number))));
 }
 
+function validContext(value: unknown) {
+  if (!record(value) || !CHAT_TOPICS.some(topic => topic === value.topic) ||
+    !text(value.month, 7) || !isISODate(value.month + "-01")) return false;
+  if (value.topic === "simulate_purchase") return number(value.amountCents) && value.amountCents > 0 &&
+    number(value.installments) && value.installments > 0;
+  return (value.query === undefined || (text(value.query, AI_LIMITS.input) && !containsPrivateCredential(value.query))) &&
+    (value.details === undefined || typeof value.details === "boolean");
+}
+
 function validMessage(value: unknown) {
   return record(value) && identifier(value.id) && (value.role === "user" || value.role === "assistant") &&
     text(value.text, 1200) && timestamp(value.time) && optional(value.proposalId, identifier) &&
+    (value.required === undefined || (Array.isArray(value.required) && value.required.every(grant))) &&
     optional(value.permission, grant) && (value.exportable === undefined || typeof value.exportable === "boolean") &&
     (value.card === undefined || validCard(value.card)) &&
+    (value.context === undefined || (value.role === "assistant" && !!value.card && grant(value.permission) && validContext(value.context))) &&
     (value.choices === undefined || (value.role === "assistant" && Array.isArray(value.choices) &&
       value.choices.length <= AI_LIMITS.choices && value.choices.every((choice) => record(choice) &&
         text(choice.label, 90) && choice.label.trim().length > 0 && text(choice.text, AI_LIMITS.input) &&

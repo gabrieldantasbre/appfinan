@@ -17,7 +17,7 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const signedOut = auth.enabled && !auth.session;
   const { appointments, payments } = data.settings.reminders;
-  const reminderData = appointments || payments ? data : null;
+  const reminderData = appointments || payments || data.settings.reminders.smart?.length ? data : null;
   const [permission, setPermission] = useState<Permission | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);

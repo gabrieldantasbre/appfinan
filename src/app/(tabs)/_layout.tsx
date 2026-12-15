@@ -4,12 +4,14 @@ import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FinanAIChat } from "../../components/FinanAIChat";
 import { FinanAILauncher } from "../../components/FinanAILauncher";
+import { useMotionAllowed } from "../../components/Motion";
 import { destinations, ResponsiveTabBar } from "../../components/ResponsiveTabBar";
 import { useNavigationLayout } from "../../components/navigation-layout";
 import { useTheme } from "../../theme";
 
 export default function TabLayout() {
   const { colors } = useTheme();
+  const motion = useMotionAllowed();
   const { desktop, contentWidth } = useNavigationLayout();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
@@ -29,6 +31,7 @@ export default function TabLayout() {
         tabBar={(props) => <ResponsiveTabBar {...props} desktop={desktop} />}
         screenOptions={{
           headerShown: false,
+          animation: motion ? "fade" : "none",
           tabBarPosition: desktop ? "left" : "bottom",
           sceneStyle: { backgroundColor: colors.background },
         }}

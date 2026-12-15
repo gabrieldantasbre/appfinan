@@ -12,6 +12,7 @@ import { AppState } from "react-native";
 import type { Appointment, BankAccount, CreditCard, FinanceData, Goal, InvestmentOperation, InvestmentVault, LaunchPlan, StockQuote, Transaction, TransactionStatus } from "../types";
 import { accountBalances, generalBalance } from "../lib/accounts";
 import { appointmentOccursOn } from "../lib/appointments";
+import { cardOverview } from "../lib/card-overview";
 import type { Category } from "../lib/categories";
 import { investmentPortfolio } from "../lib/investments";
 import {
@@ -28,13 +29,16 @@ import { FinanceSession } from "../lib/session";
 import { applyFinanAICommand } from "../lib/finan-ai/orchestrator";
 import type { AiCommand } from "../lib/finan-ai/types";
 import { eraseData, importLegacy, isEmptyProfile, loadData, persistData } from "../lib/storage";
-import { saveManualTransaction } from "../lib/transactions";
+import { withHistory } from "../lib/goals";
+import { settle, changeSeries } from "../lib/recurring";
+import { adjustInstallmentInvoices, saveManualTransaction } from "../lib/transactions";
 
 type Mutation = (current: FinanceData) => FinanceData;
 type CategoryDraft = Pick<Category, "label" | "icon" | "type" | "parentId">;
 interface FinanceContextValue {
   data: FinanceData;
   monthlyItems: Transaction[];
+  cardsOverview: ReturnType<typeof cardOverview>;
   balances: Map<string, number>;
   totalBalance: number;
   portfolio: ReturnType<typeof investmentPortfolio>;
@@ -51,7 +55,8 @@ interface FinanceContextValue {
   money: (cents: number) => string;
   reload: () => Promise<void>;
   dispatchFinanAI: (command: AiCommand) => Promise<void>;
-  saveTransaction: (transaction: Transaction, plan?: LaunchPlan) => Promise<Transaction>;
+  saveTransaction: (transaction: Transaction, plan?: LaunchPlan, edit?: "following" | "nextInvoice") => Promise<Transaction>;
+  manageSeries: (id: string, action: "pause" | "resume" | "cancel") => Promise<void>;
   deleteTransaction: (id: string, cancelFollowing?: boolean) => Promise<void>;
   setTransactionStatuses: (ids: string[], status: TransactionStatus) => Promise<void>;
   deleteTransactions: (ids: string[]) => Promise<void>;
@@ -99,6 +104,7 @@ export function FinanceProvider({ children, profileId, enabled = true }: {
     () => transactionsForMonth(data, month, today),
     [data, month, today],
   );
+  const cardsOverview = useMemo(() => cardOverview(data, today), [data, today]);
 
   const reload = useCallback(async () => {
     if (!enabled) return;
@@ -195,6 +201,7 @@ export function FinanceProvider({ children, profileId, enabled = true }: {
       value={{
         data,
         monthlyItems,
+        cardsOverview,
         balances,
         totalBalance,
         portfolio,
@@ -215,10 +222,12 @@ export function FinanceProvider({ children, profileId, enabled = true }: {
         setMonth,
         money: (cents) =>
           data.settings.hideAmounts ? "R$ ••••" : currency(cents),
-        saveTransaction: async (transaction, plan) => {
+        manageSeries: (id, action) => mutate(state => changeSeries(state, id, action, todayISO())),
+        saveTransaction: async (transaction, plan, edit) => {
           let saved = transaction;
           await mutate((state) => {
-            const result = saveManualTransaction(state, transaction, plan);
+            const current = edit === "nextInvoice" ? adjustInstallmentInvoices(state, transaction) : state;
+            const result = saveManualTransaction(current, transaction, plan, edit === "following");
             saved = result.saved;
             return result.data;
           });
@@ -230,6 +239,10 @@ export function FinanceProvider({ children, profileId, enabled = true }: {
             if (!selected || selected.source === "salary") return state;
             return {
               ...state,
+              ...(cancelFollowing && selected.occurrence ? {
+                rules: state.rules?.filter(r => r.id !== selected.occurrence?.seriesId),
+                paused: state.paused?.filter(t => !isFuturePendingOccurrence(t, selected)),
+              } : {}),
               transactions: state.transactions.filter((item) =>
                 cancelFollowing ? !isFuturePendingOccurrence(item, selected) : item.id !== id),
             };
@@ -238,7 +251,7 @@ export function FinanceProvider({ children, profileId, enabled = true }: {
           mutate((state) => {
             const selected = new Set(ids);
             return { ...state, transactions: state.transactions.map((item) =>
-              selected.has(item.id) && item.source !== "salary" ? { ...item, status } : item) };
+              selected.has(item.id) && item.source !== "salary" ? settle(item, status, todayISO()) : item) };
           }),
         deleteTransactions: (ids) =>
           mutate((state) => {
@@ -287,6 +300,8 @@ export function FinanceProvider({ children, profileId, enabled = true }: {
           mutate((state) => {
             if (state.transactions.some((item) => item.accountId === id || item.destinationAccountId === id) || state.settings.salaryAccountId === id)
               throw new Error("Esta conta está vinculada a lançamentos ou ao salário. Mantenha-a para preservar seu histórico.");
+            if (state.goals.some(g => g.accountId === id) || state.rules?.some(r => r.template.accountId === id) ||
+                state.paused?.some(t => t.accountId === id)) throw new Error("Esta conta está vinculada a metas ou recorrências.");
             if (state.investments.operations.some((item) => item.accountId === id))
               throw new Error("Esta conta está vinculada a movimentações de investimentos.");
             return {
@@ -335,8 +350,8 @@ export function FinanceProvider({ children, profileId, enabled = true }: {
           mutate((state) => ({
             ...state,
             goals: state.goals.some((item) => item.id === goal.id)
-              ? state.goals.map((item) => (item.id === goal.id ? goal : item))
-              : [...state.goals, goal],
+              ? state.goals.map((item) => (item.id === goal.id ? withHistory(item, goal, todayISO()) : item))
+              : [...state.goals, withHistory(undefined, goal, todayISO())],
           })),
         deleteGoal: (id) =>
           mutate((state) => ({

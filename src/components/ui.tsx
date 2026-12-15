@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import {
-  ActivityIndicator,
+  StyleSheet,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ComponentProps, ReactNode } from "react";
 import { getCategory } from "../lib/categories";
+import { goalForecast } from "../lib/goals";
 import { goalProgress } from "../lib/investments";
 import {
   displayDate,
@@ -25,6 +26,7 @@ import {
 import { useFinance } from "../state/FinanceProvider";
 import { layout, useTheme } from "../theme";
 import { useNavigationLayout } from "./navigation-layout";
+import { ActionPressable, LoadingBars } from "./Motion";
 import { PageHeading } from "./PageHeading";
 import type { Goal, Transaction } from "../types";
 
@@ -145,49 +147,34 @@ export function FormScreen({
   );
 }
 
-export function Button({
-  title,
-  onPress,
-  icon,
-  secondary,
-  busy,
-  disabled,
-}: {
+export type ButtonProps = {
   title: string;
   onPress: () => void;
   icon?: IconName;
   secondary?: boolean;
+  destructive?: boolean;
   busy?: boolean;
   disabled?: boolean;
-}) {
+};
+
+export function Button({ title, onPress, icon, secondary, destructive, busy, disabled }: ButtonProps) {
   const { colors, styles: s } = useTheme();
+  const inactive = Boolean(busy || disabled);
+  const foreground = destructive ? colors.red : secondary ? colors.green : colors.onPrimary;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      disabled={busy || disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        s.button,
-        secondary && s.secondaryButton,
-        { opacity: busy || disabled ? 0.55 : pressed ? 0.8 : 1 },
-      ]}
-    >
-      {busy ? (
-        <ActivityIndicator color={secondary ? colors.green : colors.onPrimary} />
-      ) : (
-        icon && (
-          <Icon
-            name={icon}
-            size={21}
-            color={secondary ? colors.green : colors.onPrimary}
-          />
-        )
-      )}
-      <Text style={[s.buttonText, secondary && { color: colors.green }]}>
-        {title}
-      </Text>
-    </Pressable>
+    <ActionPressable accessibilityLabel={title} aria-busy={busy}
+      disabled={inactive} onPress={onPress}
+      style={[s.button, secondary && s.secondaryButton,
+        destructive && { backgroundColor: colors.redLight, borderColor: colors.redLight },
+        disabled && !busy && { opacity: 0.5 }]}>
+      <View style={[s.row, { gap: 8, flexShrink: 1, justifyContent: "center", opacity: busy && !icon ? 0 : 1 }]}>
+        {icon && (busy ? <LoadingBars color={foreground} /> : <Icon name={icon} size={20} color={foreground} />)}
+        <Text style={[s.buttonText, { color: foreground }]}>{title}</Text>
+      </View>
+      {busy && !icon && <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
+        <LoadingBars color={foreground} />
+      </View>}
+    </ActionPressable>
   );
 }
 
@@ -197,11 +184,13 @@ export function Field({
   ...props
 }: TextInputProps & { label: string; hint?: string }) {
   const { colors, styles: s, dark } = useTheme();
+  const { data } = useFinance();
   return (
     <View style={s.field}>
       <Text style={s.fieldLabel}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
+        secureTextEntry={data.settings.hideAmounts && props.keyboardType === "decimal-pad"}
         placeholderTextColor={colors.muted}
         keyboardAppearance={dark ? "dark" : "light"}
         selectionColor={colors.green}
@@ -415,7 +404,8 @@ export function TransactionRow({ item }: { item: Transaction }) {
           {item.description}
         </Text>
         <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>
-          {category.label} · {item.paymentMethod === "credit" ? "Cartão · compra em " : ""}{displayDate(item.date).slice(0, 5)}
+          {category.label} · {item.invoiceDate ? "Fatura de " : item.paymentMethod === "credit" ? "Cartão · compra em " : ""}
+          {displayDate(item.invoiceDate ?? item.date).slice(0, 5)}
           {item.source === "salary" ? " · automático" : ""}
           {item.occurrence ? ` · ${occurrenceLabel(item)}` : ""}
         </Text>
@@ -448,9 +438,10 @@ export function TransactionRow({ item }: { item: Transaction }) {
 
 export function GoalCard({ goal }: { goal: Goal }) {
   const { colors, styles: s } = useTheme();
-  const { data, money, portfolio } = useFinance();
+  const { data, money, portfolio, today } = useFinance();
   const { vault, savedCents } = goalProgress(data.investments, portfolio.vaultBalances, goal);
   const ratio = savedCents / goal.targetCents;
+  const forecast = goalForecast(goal, savedCents, today);
   return (
     <Pressable
       accessibilityRole="button"
@@ -470,15 +461,17 @@ export function GoalCard({ goal }: { goal: Goal }) {
             }}
           >
             <Icon
-              name={ratio >= 1 ? "checkmark-circle-outline" : "flag-outline"}
-              color={colors.green}
+              name={ratio >= 1 ? "checkmark-circle-outline" : goal.icon ?? "flag-outline"}
+              color={colors[goal.color ?? "green"]}
             />
           </View>
           <Text style={[s.body, s.bold, s.grow]}>{goal.name}</Text>
         </View>
-        <Text style={[s.link, s.number]}>{Math.round(ratio * 100)}%</Text>
+        {!data.settings.hideAmounts && <Text style={[s.link, s.number]}>{Math.floor(ratio * 100)}%</Text>}
       </View>
-      <Progress value={ratio} />
+      {!data.settings.hideAmounts && <Progress value={ratio} color={colors[goal.color ?? "green"]} />}
+      <Text style={s.label}>{goal.priority ?? "Média"} · {forecast.status} · faltam {money(forecast.remaining)}
+        {forecast.months ? " · " + forecast.months + " meses" : ""}</Text>
       <View style={s.between}>
         <Text style={[s.body, s.bold, s.number]}>{money(savedCents)}</Text>
         <Text style={[s.label, s.number]}>de {money(goal.targetCents)}</Text>

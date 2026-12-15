@@ -3,7 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { BrandMark } from "../components/BrandMark";
-import { LoadingFeedback } from "../components/Motion";
+import { LoadingFeedback, MotionProvider } from "../components/Motion";
 import { Button } from "../components/ui";
 import { AuthProvider, useAuth } from "../state/AuthProvider";
 import { FinanceProvider, useFinance } from "../state/FinanceProvider";
@@ -58,6 +58,8 @@ function Navigation() {
         <Stack.Screen name="account" options={{ presentation: "modal" }} />
         <Stack.Screen name="card" options={{ presentation: "modal" }} />
         <Stack.Screen name="category" options={{ presentation: "modal" }} />
+        <Stack.Screen name="purchase" options={{ presentation: "modal" }} />
+        <Stack.Screen name="planning" options={{ presentation: "modal" }} />
         <Stack.Screen name="goal" options={{ presentation: "modal" }} />
         <Stack.Screen name="investment-operation" options={{ presentation: "modal" }} />
         <Stack.Screen name="vault" options={{ presentation: "modal" }} />
@@ -93,7 +95,9 @@ function ScopedFinances() {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <AuthProvider><ScopedFinances /></AuthProvider>
+      <MotionProvider>
+        <AuthProvider><ScopedFinances /></AuthProvider>
+      </MotionProvider>
     </SafeAreaProvider>
   );
 }

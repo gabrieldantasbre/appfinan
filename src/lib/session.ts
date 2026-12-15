@@ -1,5 +1,8 @@
 import { activityForChanges, type ActivityEvent } from "./activity.ts";
-import { decodeData, demoData, emptyData, newId, syncSalary, todayISO } from "./finance.ts";
+import { decodeData, demoData, emptyData, newId, todayISO } from "./finance.ts";
+import { trackFreeChange } from "./planning.ts";
+import { syncSignals } from "./alerts.ts";
+import { syncFinance } from "./recurring.ts";
 import { AI_LIMITS } from "./finan-ai/types.ts";
 import type { FinanceData } from "../types";
 
@@ -53,14 +56,15 @@ export class FinanceSession {
         throw new Error("Os dados ativos mudaram. Abra a conversa novamente.");
       }
       const today = this.getToday();
-      const next = syncSalary(update(syncSalary(this.data, today)), today);
+      const updated = syncFinance(update(syncFinance(this.data, today)), today);
+      const next = syncSignals(trackFreeChange(this.data,updated,today),new Date());
       await this.commit(decodeData(next, true), activityForChanges(this.data, next));
     });
   }
 
   refreshSalary() {
     return this.enqueue(async () => {
-      const next = syncSalary(this.data, this.getToday());
+      const next = syncSignals(syncFinance(this.data, this.getToday()), new Date());
       if (next === this.data) return;
       await this.commit(decodeData(next, true), activityForChanges(this.data, next));
     });
@@ -84,6 +88,9 @@ export class FinanceSession {
         settings: { ...data.settings, monthlySalaryCents: 0, salaryStartMonth: null },
         ...(data.finanAI && { finanAI: { ...data.finanAI, proposals: [] } }),
       };
+      delete next.previousFree;
+      delete next.rules;
+      delete next.paused;
       return this.commit(next, [{ area: "settings", title: "Movimentações financeiras excluídas" }]);
     });
   }
@@ -91,8 +98,8 @@ export class FinanceSession {
   erase(remove: () => Promise<void>, close: boolean) {
     return this.enqueue(async () => {
       if (this.original !== null) throw new Error("Saia da demonstração para excluir o perfil.");
-      if (close) this.closed = true;
       await remove();
+      if (close) this.closed = true;
       this.data = emptyData();
       this.notify(this.data, false);
     });
@@ -100,7 +107,7 @@ export class FinanceSession {
 
   restore(data: FinanceData) {
     return this.enqueue(() => {
-      const next = syncSalary(data, this.getToday());
+      const next = syncFinance(decodeData(data), this.getToday());
       const validated = decodeData(next);
       const history = new Map(this.data.activity.map((item) => [item.id, item]));
       for (const item of validated.activity) {

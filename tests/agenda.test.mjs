@@ -20,7 +20,7 @@ test("o vencimento respeita fechamento, limite dos dias do mês e mudança de an
 });
 
 test("parcelas vinculadas calculam vencimentos individuais e edição sem trocar cartão ou data mantém a fatura", () => {
-  const entries = scheduledTransactions(purchase, { kind: "installment", interval: "monthly", count: 3 }, "series", card);
+  const entries = scheduledTransactions(purchase, { kind: "installment", interval: "monthly", count: 3, firstInvoice: "closing" }, "series", card);
   assert.deepEqual(entries.map(transactionMonth), ["2027-01", "2027-02", "2027-03"]);
   assert.equal(withCardInvoice({ ...purchase, amountCents: 5500 }, { ...card, dueDay: 8 }, entries[0]).invoiceDate, "2027-01-05");
   assert.equal(withCardInvoice({ ...purchase, date: "2026-11-22" }, { ...card, dueDay: 8 }, entries[0]).invoiceDate, "2027-01-08");

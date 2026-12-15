@@ -28,6 +28,7 @@ export interface AiPermissions {
 export interface AiCard {
   title: string;
   text: string;
+  summary?: { before: string; cents: number; after: string };
   rows?: { label: string; value?: string; cents?: number }[];
 }
 
@@ -36,6 +37,20 @@ export interface AiQuickReply {
   text: string;
 }
 
+export const CHAT_TOPICS = [
+  "analyze_expenses", "analyze_income", "analyze_cash_flow", "compare_periods", "spending_changes",
+  "get_invoices", "get_balance", "get_transactions", "get_upcoming", "get_budgets", "forecast_balance",
+  "generate_report", "simulate_purchase", "free",
+] as const;
+
+// Somente consultas. Uma continuação nunca pode representar autorização ou escrita.
+export type AiContext = {
+  month: string;
+} & (
+  | { topic: "simulate_purchase"; amountCents: number; installments: number }
+  | { topic: Exclude<typeof CHAT_TOPICS[number], "simulate_purchase">; query?: string; details?: boolean }
+);
+
 export interface AiMessage {
   id: string;
   role: "user" | "assistant";
@@ -43,9 +58,11 @@ export interface AiMessage {
   time: string;
   card?: AiCard;
   permission?: string;
+  required?: string[];
   exportable?: boolean;
   proposalId?: string;
   choices?: AiQuickReply[];
+  context?: AiContext;
 }
 
 export interface AiConversation {

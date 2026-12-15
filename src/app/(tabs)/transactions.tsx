@@ -9,6 +9,7 @@ import { CategoryBadge, confirmAction, Icon, openTransactionRecord } from "../..
 import { FadeIn, useMotionAllowed } from "../../components/Motion";
 import { banks, dailyAccountBalances, filterLaunches } from "../../lib/accounts";
 import { categoryIcons, categoryLabel, getCategory, isCategoryArchived } from "../../lib/categories";
+import { isISODate } from "../../lib/dates";
 import { creditDebt, displayDate, monthLabel, occurrenceLabel, shiftMonth, summarize } from "../../lib/finance";
 import { firstLaunchDay, lastLaunchDay, launchDateRange, launchPeriodItems, shiftLaunchPeriod, sortLaunches, type LaunchPeriod } from "../../lib/launch-view";
 import { useFinance } from "../../state/FinanceProvider";
@@ -24,7 +25,9 @@ function Launches() {
   const { c, d } = useLedgerTheme();
   const { data, today, monthlyItems, month, setMonth, money, balances, totalBalance, setTransactionStatuses, deleteTransactions } = useFinance();
   const motion = useMotionAllowed();
-  const { accountId, transactionType } = useLocalSearchParams<{ accountId?: string; transactionType?: string }>();
+  const { accountId, transactionType, cardId, periodMonth } = useLocalSearchParams<{
+    accountId?: string; transactionType?: string; cardId?: string; periodMonth?: string;
+  }>();
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -43,18 +46,22 @@ function Launches() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useFocusEffect(useCallback(() => {
-    if (!accountId && !transactionType) return;
+    if (!accountId && !transactionType && !cardId && !periodMonth) return;
+    if (periodMonth && isISODate(`${periodMonth}-01`)) {
+      setMonth(periodMonth);
+      setPeriod("month");
+    }
     setAccount(data.accounts.find((item) => item.id === accountId)?.id ?? "all");
     setType(transactionType === "credit" || transactionType === "expense" ? transactionType : "all");
     setCategory("all");
     setTag("all");
-    setCardFilter("");
+    setCardFilter(data.cards.find((item) => item.id === cardId)?.id ?? "");
     setSearch("");
     setLimit(50);
     setSelecting(false);
     setSelection(new Set());
-    router.setParams({ accountId: undefined, transactionType: undefined });
-  }, [accountId, data.accounts, transactionType]));
+    router.setParams({ accountId: undefined, transactionType: undefined, cardId: undefined, periodMonth: undefined });
+  }, [accountId, cardId, data.accounts, data.cards, periodMonth, setMonth, transactionType]));
   const { dailyBalance } = data.settings;
   const cursor = dateCursor?.month === month ? dateCursor.date : today.startsWith(month) ? today : month + "-01";
   const range = period === "month" ? null : launchDateRange(cursor, period);
@@ -64,7 +71,7 @@ function Launches() {
     [items, account, type, category, tag, search, cardFilter, order]);
   const visible = filtered.slice(0, limit);
   const endOfDay = useMemo(() => dailyBalance
-    ? dailyAccountBalances(data, filtered.slice(0, limit).map((item) => item.date), account) : new Map<string, number>(),
+    ? dailyAccountBalances(data, filtered.slice(0, limit).map((item) => item.invoiceDate ?? item.date), account) : new Map<string, number>(),
   [data, account, dailyBalance, filtered, limit]);
   const totals = summarize(filtered);
   const debtMonth = period === "month" ? month : cursor.slice(0, 7);
@@ -236,13 +243,17 @@ function Launches() {
             const categoryInfo = getCategory(item.category, data.categories);
             const accountLabel = item.source === "investment" ? (origin?.name ?? destination?.name) :
               `${origin?.name ?? "Sem conta"}${destination ? ` → ${destination.name}` : ` · ${categoryInfo.label}`}`;
+            const date = item.invoiceDate ?? item.date;
+            const next = filtered[index + 1];
             const detail = [
-              (item.paymentMethod === "credit" ? "Compra em " : "") + displayDate(item.date),
+              item.occurrence ? occurrenceLabel(item) : undefined,
+              item.invoiceDate ? "Fatura de " + displayDate(item.invoiceDate)
+                : (item.paymentMethod === "credit" ? "Compra em " : "") + displayDate(item.date),
               item.cardId ? cardNames.get(item.cardId) : undefined,
               item.source === "salary" ? "Automático" : undefined,
-              item.occurrence ? occurrenceLabel(item) : undefined,
+              item.invoiceDate ? "Compra em " + displayDate(item.occurrence?.startDate ?? item.date) : undefined,
             ].filter(Boolean).join(" · ");
-            const balance = endOfDay.get(item.date);
+            const balance = endOfDay.get(date);
             return <Fragment key={item.id}><Pressable accessibilityRole="button" accessibilityLabel={selecting ? `Selecionar ${item.description}` : item.source === "salary" ? "Ajustar salário no perfil" : `Editar ${item.description}`}
               accessibilityState={selecting ? { selected: selection.has(item.id), disabled: Boolean(item.source) } : undefined}
               disabled={selecting && Boolean(item.source)}
@@ -254,16 +265,16 @@ function Launches() {
               <View style={[d.grow, { gap: 4 }]}>
                 <Text numberOfLines={1} style={[d.body, { fontWeight: "600" }]}>{item.description}</Text>
                 <Text numberOfLines={1} style={d.muted}>{accountLabel}</Text>
-                <Text numberOfLines={1} style={d.muted}>{detail}</Text>
+                <Text style={d.muted}>{detail}</Text>
               </View>
               <View style={{ alignItems: "flex-end", maxWidth: "42%", gap: 5 }}>
                 <Text adjustsFontSizeToFit numberOfLines={1} style={[d.body, d.number, { fontWeight: "600", color: item.type === "income" ? c.green : item.type === "transfer" ? c.purple : c.text }]}>{item.type === "income" ? "+" : item.type === "expense" ? "−" : "↔"} {money(item.amountCents)}</Text>
                 <Text style={[d.muted, { fontSize: 11, color: item.status === "pending" ? c.warning : c.muted }]}>{item.status === "pending" ? "Pendente" : item.paymentMethod === "credit" ? "Fatura paga" : item.type === "income" ? "Recebido" : item.type === "transfer" ? "Transferido" : "Pago"}</Text>
               </View>
             </Pressable>
-            {balance !== undefined && filtered[index + 1]?.date !== item.date &&
+            {balance !== undefined && (next?.invoiceDate ?? next?.date) !== date &&
               <View style={[d.between, { paddingHorizontal: 12, paddingVertical: 9, marginBottom: 8, backgroundColor: c.inset, borderRadius: 10 }]}>
-                <Text style={d.muted}>Saldo do dia · {displayDate(item.date)}</Text>
+                <Text style={d.muted}>Saldo do dia · {displayDate(date)}</Text>
                 <Text style={[d.body, d.number, { fontWeight: "600" }]}>{money(balance)}</Text>
               </View>}
             </Fragment>;

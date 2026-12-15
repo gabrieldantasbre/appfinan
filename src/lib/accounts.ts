@@ -27,7 +27,7 @@ export function getBank(id: string) {
 function* balanceEntries(data: FinanceData) {
   for (const item of data.transactions) {
     if (item.status !== "paid") continue;
-    const date = item.invoiceDate ?? (item.paymentMethod === "credit" ? shiftMonth(item.date.slice(0, 7), 1) + "-01" : item.date);
+    const date = item.paidOn ?? item.invoiceDate ?? (item.paymentMethod === "credit" ? shiftMonth(item.date.slice(0, 7), 1) + "-01" : item.date);
     if (item.accountId) yield { accountId: item.accountId, date, amount: item.type === "income" ? item.amountCents : -item.amountCents };
     if (item.type === "transfer" && item.destinationAccountId)
       yield { accountId: item.destinationAccountId, date, amount: item.amountCents };

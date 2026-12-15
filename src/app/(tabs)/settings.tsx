@@ -47,7 +47,8 @@ export default function SettingsScreen() {
   const { data, updateSettings, restore, recordBackupExport, demo, startDemo, exitDemo, clearMovements, eraseProfileData } = useFinance();
   const { session, deleteLoginAccount } = useAuth();
   const eraseLabel = session ? "Excluir conta por completo" : "Excluir perfil local por completo";
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"save" | "export" | "import" | "delete" | "demo" | null>(null);
+  const busy = pendingAction !== null;
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [draft, setDraft] = useState<Partial<Preferences>>({});
@@ -60,8 +61,8 @@ export default function SettingsScreen() {
     dailyBalance !== data.settings.dailyBalance;
   const [themeBusy, setThemeBusy] = useState(false);
 
-  async function runAction(action: () => Promise<void>, success: string) {
-    setBusy(true);
+  async function runAction(kind: "save" | "delete" | "demo", action: () => Promise<void>, success: string) {
+    setPendingAction(kind);
     setError("");
     setMessage("");
     try {
@@ -69,7 +70,7 @@ export default function SettingsScreen() {
       setMessage(success);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível concluir. Tente novamente.");
-    } finally { setBusy(false); }
+    } finally { setPendingAction(null); }
   }
 
   async function changeTheme(theme: FinanceData["settings"]["theme"]) {
@@ -86,7 +87,7 @@ export default function SettingsScreen() {
   }
 
   async function exportData() {
-    setBusy(true);
+    setPendingAction("export");
     setError("");
     setMessage("");
     let exported = false;
@@ -102,12 +103,12 @@ export default function SettingsScreen() {
           : "Não foi possível exportar o backup.",
       );
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   }
 
   async function restoreData(next: FinanceData) {
-    setBusy(true);
+    setPendingAction("import");
     setError("");
     setMessage("");
     try {
@@ -119,12 +120,12 @@ export default function SettingsScreen() {
         "Não foi possível restaurar. Os dados anteriores foram mantidos.",
       );
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   }
 
   async function importData() {
-    setBusy(true);
+    setPendingAction("import");
     setError("");
     setMessage("");
     try {
@@ -143,7 +144,7 @@ export default function SettingsScreen() {
           : "Não foi possível abrir o backup.",
       );
     } finally {
-      setBusy(false);
+      setPendingAction(null);
     }
   }
 
@@ -171,8 +172,8 @@ export default function SettingsScreen() {
             <PreferenceRow title="Saldo diário" detail="Mostre o saldo ao final dos lançamentos de cada dia."
               options={[[true, "Sim"], [false, "Não"]]} value={dailyBalance}
               onChange={(value) => setDraft({ ...draft, dailyBalance: value })} disabled={busy} />
-            <Button title="Salvar alterações" icon="checkmark-outline" busy={busy} disabled={!dirty || themeBusy}
-              onPress={() => void runAction(async () => {
+            <Button title="Salvar alterações" icon="checkmark-outline" busy={pendingAction === "save"} disabled={!dirty || themeBusy || busy}
+              onPress={() => void runAction("save", async () => {
                 await updateSettings({ launchOrder, launchPeriod, dailyBalance });
                 setDraft({});
               }, "Preferências salvas.")} />
@@ -213,6 +214,7 @@ export default function SettingsScreen() {
             </Text>
             <Button
               title="Exportar backup"
+              busy={pendingAction === "export"}
               icon="download-outline"
               secondary
               disabled={busy || demo}
@@ -220,6 +222,7 @@ export default function SettingsScreen() {
             />
             <Button
               title="Restaurar backup"
+              busy={pendingAction === "import"}
               icon="cloud-upload-outline"
               secondary
               disabled={busy || demo}
@@ -245,10 +248,12 @@ export default function SettingsScreen() {
         <Button
           title={demo ? "Voltar aos meus dados" : "Abrir demonstração"}
           secondary
+          busy={pendingAction === "demo"}
           disabled={busy}
-          onPress={() => {
-            void (demo ? exitDemo() : startDemo()).then(() => router.push("/"));
-          }}
+          onPress={() => void runAction("demo", async () => {
+            await (demo ? exitDemo() : startDemo());
+            router.push("/");
+          }, "")}
         />
       </View>
       <View style={[s.card, { borderColor: colors.redLight }]}>
@@ -262,7 +267,7 @@ export default function SettingsScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel="Excluir minhas transações" disabled={busy || demo}
           onPress={() => confirmAction("Excluir todas as movimentações?",
             "Os lançamentos e as operações de investimentos serão apagados. O salário automático será desativado. Contas, cartões, categorias, tags e saldos iniciais serão mantidos.",
-            "Excluir movimentações", () => void runAction(clearMovements, "Movimentações excluídas."))}
+            "Excluir movimentações", () => void runAction("delete", clearMovements, "Movimentações excluídas."))}
           style={[s.row, { minHeight: 44, opacity: busy || demo ? 0.5 : 1 }]}>
           <Icon name="trash-outline" color={colors.red} size={18} />
           <Text style={[s.body, { color: colors.red }]}>Excluir minhas transações</Text>
@@ -275,7 +280,7 @@ export default function SettingsScreen() {
             onPress={() => {
               if (session) { setDeleting(true); setError(""); return; }
               confirmAction("Excluir perfil local?", "Os registros e as preferências deste perfil serão apagados do dispositivo.",
-                "Excluir perfil", () => void runAction(async () => { await eraseProfileData(); setDraft({}); }, "Perfil local excluído."));
+                "Excluir perfil", () => void runAction("delete", async () => { await eraseProfileData(); setDraft({}); }, "Perfil local excluído."));
             }} style={[s.row, { minHeight: 44, opacity: busy || demo ? 0.5 : 1 }]}>
             <Icon name="person-remove-outline" color={colors.red} size={18} />
             <Text style={[s.body, { color: colors.red }]}>{eraseLabel}</Text>
@@ -288,7 +293,7 @@ export default function SettingsScreen() {
               <Pressable accessibilityRole="button" disabled={busy || !password || demo} style={{ padding: 12 }}
                 onPress={() => confirmAction("Excluir sua conta do Finan?",
                   "Seu login será removido e as sessões serão encerradas em todos os dispositivos. Os dados locais desta conta serão apagados deste dispositivo.",
-                  "Excluir conta", () => void runAction(() => deleteLoginAccount(password, eraseProfileData), "Conta excluída."))}>
+                  "Excluir conta", () => void runAction("delete", () => deleteLoginAccount(password, eraseProfileData), "Conta excluída."))}>
                 <Text style={[s.body, { color: colors.red, opacity: busy || !password ? 0.5 : 1 }]}>Confirmar exclusão</Text>
               </Pressable>
             </View>

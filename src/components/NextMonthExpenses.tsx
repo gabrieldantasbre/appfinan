@@ -8,7 +8,7 @@ import { Button, Icon, TransactionRow } from "./ui";
 
 export function NextMonthExpenses() {
   const { colors, styles: s } = useTheme();
-  const { data, month, setMonth, money } = useFinance();
+  const { data, month, money } = useFinance();
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
   const debt = useMemo(() => creditDebt(data.transactions, month), [data.transactions, month]);
   const { nextMonth, paidCents, pendingCents, totalCents } = useMemo(
@@ -20,9 +20,8 @@ export function NextMonthExpenses() {
   const hasCreditDebt = debt.currentCents > 0 || debt.overdueCents > 0 || (showNextMonth && debt.nextCents > 0);
 
   function openExpenses(period: string, transactionType: "expense" | "credit") {
-    setMonth(period);
     setExpandedMonth(null);
-    router.push({ pathname: "/transactions", params: { transactionType } });
+    router.navigate({ pathname: "/transactions", params: { transactionType, periodMonth: period } });
   }
 
   return (

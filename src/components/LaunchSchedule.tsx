@@ -12,11 +12,15 @@ const intervals: { value: LaunchInterval; label: string }[] = [
   { value: "monthly", label: "Mensal" },
   { value: "fortnightly", label: "A cada 15 dias" },
   { value: "weekly", label: "Semanal" },
+  { value: "quarterly", label: "Trimestral" },
+  { value: "semiannual", label: "Semestral" },
+  { value: "yearly", label: "Anual" },
 ];
 
 export interface ScheduleDraft {
   mode: LaunchPlan["kind"] | "single";
   interval: LaunchInterval;
+  contractStart: string;
   endDate: string;
   installments: string;
 }
@@ -24,6 +28,7 @@ export interface ScheduleDraft {
 export const initialSchedule: ScheduleDraft = {
   mode: "single",
   interval: "monthly",
+  contractStart: "",
   endDate: "",
   installments: "",
 };
@@ -31,9 +36,12 @@ export const initialSchedule: ScheduleDraft = {
 export function parseSchedule(draft: ScheduleDraft): LaunchPlan | undefined {
   if (draft.mode === "single") return;
   if (draft.mode === "fixed") {
+    const contractStart = draft.contractStart ? parseDate(draft.contractStart) : undefined;
+    if (contractStart === null) throw new Error("Revise o início da recorrência.");
+    if (!draft.endDate) return { kind: "fixed", interval: draft.interval, endDate: "", contractStart };
     const endDate = parseDate(draft.endDate);
     if (!endDate) throw new Error("Informe a data final do período em DD/MM/AAAA.");
-    return { kind: "fixed", interval: draft.interval, endDate };
+    return { kind: "fixed", interval: draft.interval, endDate, contractStart };
   }
   const count = Number(draft.installments);
   if (!/^\d{1,3}$/.test(draft.installments) || count < 2 || count > MAX_OCCURRENCES) {
@@ -42,10 +50,11 @@ export function parseSchedule(draft: ScheduleDraft): LaunchPlan | undefined {
   return { kind: "installment", interval: draft.interval, count };
 }
 
-export function LaunchSchedule({ draft, onChange, startDate }: {
+export function LaunchSchedule({ draft, onChange, startDate, showDates = true }: {
   draft: ScheduleDraft;
   onChange: (draft: ScheduleDraft) => void;
   startDate: string | null;
+  showDates?: boolean;
 }) {
   const { c, d } = useLedgerTheme();
   let dates: string[] = [];
@@ -87,9 +96,13 @@ export function LaunchSchedule({ draft, onChange, startDate }: {
               if (interval) onChange({ ...draft, interval: interval.value });
             }}
           />
+          {draft.mode === "fixed" && <LedgerField label="Início da recorrência (opcional)" keyboardType="number-pad"
+            value={draft.contractStart} onChangeText={value => onChange({ ...draft, contractStart:maskDate(value) })}
+            placeholder="Mesmo dia da primeira cobrança" maxLength={10} />}
           {draft.mode === "fixed" ? (
             <LedgerField
-              label="Data final"
+              label="Data final (opcional)"
+              hint="Deixe em branco para renovar automaticamente."
               value={draft.endDate}
               onChangeText={(value) => onChange({ ...draft, endDate: maskDate(value) })}
               placeholder="DD/MM/AAAA"
@@ -106,7 +119,7 @@ export function LaunchSchedule({ draft, onChange, startDate }: {
               keyboardType="number-pad"
             />
           )}
-          {dates.length > 0 && (
+          {showDates && dates.length > 0 && (
             <Text style={[d.body, { color: c.green }]} accessibilityLiveRegion="polite">
               {dates.length} {dates.length === 1 ? "lançamento" : "lançamentos"} · {displayDate(dates[0])} a {displayDate(dates[dates.length - 1])}
             </Text>

@@ -4,7 +4,7 @@ import { MAX_OCCURRENCES, parseMoney } from "../finance.ts";
 import type { ReadTool } from "./read.ts";
 
 export type AiIntent =
-  | { kind: "read"; tool: Exclude<ReadTool, "simulate_purchase">; query?: string; month?: string }
+  | { kind: "read"; tool: Exclude<ReadTool, "simulate_purchase">; query?: string; month?: string; details?: boolean }
   | { kind: "read"; tool: "simulate_purchase"; amountCents: number; installments: number; month?: string }
   | { kind: "simulation"; tool: "simulate_investment"; principalCents: number; rateBps: number;
     interval: "month" | "year"; periods: number; simple: boolean }
@@ -25,12 +25,12 @@ export type AiIntent =
   | { kind: "deleteTransaction"; query?: string }
   | { kind: "education"; text: string }
   | { kind: "clarify"; text: string }
-  | { kind: "unsupported"; text: string };
+  | { kind: "unsupported"; text: string; unmatched?: true };
 
 type ReadIntent = Extract<AiIntent, { kind: "read" }>;
 type TransactionIntent = Extract<AiIntent, { kind: "createTransaction" }>;
 
-const monthNames = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+export const monthNames = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
   "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const transactionNouns = "(?:despesa|receita|compra|lançamento|transação|gasto)";
 const registerVerb = "(?:registr[ae]|anot[ae]|adicion[ae]|cadastr[ae]|cri[ae]|lanç[ae]|lan[cç]ar|registrar|anotar|adicionar|cadastrar|criar)";
@@ -82,7 +82,7 @@ function extractDate(text: string, today: string) {
 
 export function resolveMonth(text: string, today: string) {
   const current = today.slice(0, 7);
-  if (/\b(?:neste m[eê]s|este m[eê]s|esse m[eê]s|m[eê]s atual|deste m[eê]s)\b/i.test(text)) return current;
+  if (/\b(?:neste m[eê]s|este m[eê]s|[nd]?esse m[eê]s|m[eê]s atual|deste m[eê]s)\b/i.test(text)) return current;
   if (/\bm[eê]s passado\b/i.test(text)) return shiftMonth(current, -1);
   if (/\b(?:pr[oó]ximo m[eê]s|m[eê]s que vem)\b/i.test(text)) return shiftMonth(current, 1);
   const explicit = /\b(\d{4}-\d{2})(?![-\d])/.exec(text)?.[1];
@@ -109,7 +109,7 @@ function parsePurchaseSimulation(text: string, today: string): AiIntent {
   if (!parcel && /\b(?:parcelar|parcelad[oa]|parcelas?|vezes|\d[\d.,]*\s*x)\b/.test(normalized)) {
     return { kind: "clarify", text: "Quantas parcelas você quer simular? Informe o valor total e a quantidade de parcelas." };
   }
-  const body = text.replace(/^(?:simul[ea]r?|posso(?:\s+(?:comprar|gastar))?)\s+/i, "");
+  const body = text.replace(/^(?:simul[ea]r?|(?:posso|consigo|se eu)(?:\s+(?:comprar|gastar))?)\s+/i, "");
   const amount = extractAmount(body);
   if (amount.invalid || amount.cents === undefined) {
     return { kind: "clarify", text: "Informe um único valor total positivo, como em “Simule uma compra de R$ 2.000 em 10 vezes”." };
@@ -218,7 +218,9 @@ export function parseAiIntent(message: string, today: string): AiIntent {
     return parseInvestmentSimulation(text);
   }
   if (/^(?:posso comprar|consigo comprar|se eu comprar|simul[ea]r?\b.*\bcompra)\b/.test(normalized)) {
-    return parsePurchaseSimulation(text, today);
+    const counts = ["zero","uma","duas","tres","quatro","cinco","seis","sete","oito","nove","dez","onze","doze"];
+    return parsePurchaseSimulation(text.replace(/\b(uma|duas|três|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)(?=\s+(vezes|parcelas))/i,
+      word => String(counts.indexOf(normalizeAiText(word)))), today);
   }
 
   const create = new RegExp(`^${registerVerb}\\s+(?:(?:uma|um|a|o|minha|meu)\\s+)?(despesa|gasto|receita|entrada|sa[ií]da|compra|sal[aá]rio)\\b`, "i").exec(text);
@@ -347,5 +349,5 @@ export function parseAiIntent(message: string, today: string): AiIntent {
     return { kind: "education", text: "Posso explicar conceitos financeiros, analisar lançamentos autorizados e preparar registros para sua revisão. Experimente “Analise meus gastos” ou “Gastei R$ 40 no mercado hoje”." };
   }
   if (!normalized) return { kind: "clarify", text: "Escreva como posso ajudar você com suas finanças." };
-  return { kind: "unsupported", text: "Posso consultar lançamentos, analisar o mês e preparar registros. Tente “Qual é o meu saldo?” ou “Quais são minhas próximas contas?”." };
+  return { kind: "unsupported", unmatched:true, text: "Ainda não entendi o que você quer descobrir. Quer ver para onde foi o dinheiro, conferir o que falta pagar ou simular uma compra?" };
 }

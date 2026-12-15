@@ -19,8 +19,8 @@ test("a ordem é aplicada pela data, e a semana cruza o mês sem perder faturas"
   ];
   assert.deepEqual(launchDateRange("2026-12-03", "week"), { start: "2026-11-30", end: "2026-12-06" });
   const items = launchPeriodItems(data, "2026-12-03", "week", "2026-12-03");
-  assert.deepEqual(sortLaunches(items, "asc").map((item) => item.id), ["credit", "day-1", "day-3"]);
-  assert.deepEqual(sortLaunches(items, "desc").map((item) => item.id), ["day-3", "day-1", "credit"]);
+  assert.deepEqual(sortLaunches(items, "asc").map((item) => item.id), ["day-1", "credit", "day-3"]);
+  assert.deepEqual(sortLaunches(items, "desc").map((item) => item.id), ["day-3", "credit", "day-1"]);
   assert.deepEqual(launchPeriodItems(data, "2026-12-01", "day", "2026-12-03").map((item) => item.id), ["credit"]);
 });
 

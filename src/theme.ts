@@ -22,6 +22,8 @@ const lightColors = {
   red: "#A63735",
   redLight: "#FCEDE9",
   blue: "#2B6192",
+  blueSurface: "#E8F2FC",
+  balance: "#104D38",
   inset: "#F4F7F5",
   selected: "#DCEFE2",
   softGreen: "#EAF5EE",
@@ -31,7 +33,7 @@ const lightColors = {
   warning: "#80571C",
   warningSurface: "#FFF0CE",
   purple: "#6254A3",
-  purpleSurface: "#F7F7FD",
+  purpleSurface: "#F1EEFE",
 };
 
 const darkColors: typeof lightColors = {
@@ -44,6 +46,8 @@ const darkColors: typeof lightColors = {
   red: "#FFABA3",
   redLight: "#402724",
   blue: "#91BFEA",
+  blueSurface: "#22354A",
+  balance: "#123E31",
   inset: "#1C211D",
   selected: "#344F3C",
   softGreen: "#293D30",
@@ -53,7 +57,7 @@ const darkColors: typeof lightColors = {
   warning: "#F1CB8E",
   warningSurface: "#3D301F",
   purple: "#C9BBF8",
-  purpleSurface: "#27233A",
+  purpleSurface: "#332E49",
 };
 
 function makeStyles(colors: typeof lightColors) {
@@ -118,18 +122,18 @@ function makeStyles(colors: typeof lightColors) {
     field: { gap: 8 },
     fieldLabel: { fontSize: 15, color: colors.ink, fontWeight: "600" },
     button: {
-      minHeight: 48,
-      paddingHorizontal: 16,
+      minHeight: 50,
+      paddingHorizontal: 14,
       paddingVertical: 11,
-      borderRadius: layout.controlRadius,
+      borderRadius: 15,
       backgroundColor: colors.primary,
+      boxShadow: "0 3px 7px #103E271A",
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 9,
     },
     buttonText: {
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
       color: colors.onPrimary,
       fontWeight: "600",
@@ -139,7 +143,8 @@ function makeStyles(colors: typeof lightColors) {
     secondaryButton: {
       backgroundColor: colors.surface,
       borderWidth: 1,
-      borderColor: colors.line,
+      borderColor: colors.inputLine,
+      boxShadow: "0 1px 2px #103E2708",
     },
     link: {
       fontSize: 14,

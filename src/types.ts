@@ -9,7 +9,12 @@ export type ThemeMode = "light" | "dark";
 export type ExpenseKind = "bill" | "personal-debt";
 export type AppointmentRepeat = "none" | "weekly" | "monthly" | "yearly";
 
+export type SmartAlert = "invoices" | "overdue" | "closing" | "budget" | "goal" | "weekly" | "monthly" | "expense" | "negative";
+
 export interface ReminderPreferences {
+  hour?: number;
+  smart?: SmartAlert[];
+  signals?: { key:string; date:string }[];
   appointments: boolean;
   payments: boolean;
   appointmentMinutes: 15 | 30 | 60;
@@ -25,10 +30,11 @@ export interface Appointment {
   repeat: AppointmentRepeat;
   completedDates: string[];
 }
-export type LaunchInterval = "monthly" | "fortnightly" | "weekly";
+export type LaunchInterval = "monthly" | "fortnightly" | "weekly" | "quarterly" | "semiannual" | "yearly";
+export type FirstInvoice = "next" | "closing";
 export type LaunchPlan =
-  | { kind: "fixed"; interval: LaunchInterval; endDate: string }
-  | { kind: "installment"; interval: LaunchInterval; count: number };
+  | { kind: "fixed"; interval: LaunchInterval; endDate: string; contractStart?: string }
+  | { kind: "installment"; interval: LaunchInterval; count: number; firstInvoice?: FirstInvoice };
 
 export interface LaunchOccurrence {
   seriesId: string;
@@ -36,6 +42,8 @@ export interface LaunchOccurrence {
   number: number;
   count: number;
   startDate?: string;
+  contractStart?: string;
+  frequency?: LaunchInterval;
 }
 
 export interface Transaction {
@@ -46,6 +54,7 @@ export interface Transaction {
   category: string;
   date: string;
   status: TransactionStatus;
+  paidOn?: string;
   paymentMethod?: "credit";
   expenseKind?: ExpenseKind;
   cardId?: string;
@@ -77,7 +86,41 @@ export interface CreditCard {
   paymentAccountId: string | null;
 }
 
+export type DashboardCard = "balance" | "free" | "due" | "goals" | "budgets" | "recent" | "details";
+export type BudgetAlert = 50 | 80 | 100 | 101;
+export interface Budget {
+  category: string;
+  month: string;
+  limit: number;
+  repeat: boolean;
+  alerts: BudgetAlert[];
+}
+export interface Planning {
+  version: 1;
+  margin: number;
+  referenceDay: number;
+  order: DashboardCard[];
+  hidden: DashboardCard[];
+  budgets: Budget[];
+}
+export interface SeriesRule {
+  id: string;
+  interval: LaunchInterval;
+  start: string;
+  next: number;
+  template: Transaction;
+  paused: boolean;
+}
 export interface Goal {
+  icon?: "flag-outline" | "home-outline" | "airplane-outline" | "car-outline" | "school-outline";
+  color?: "green" | "blue" | "purple" | "warning";
+  targetDate?: string;
+  monthly?: number;
+  priority?: "Alta" | "Média" | "Baixa";
+  history?: { date: string; delta: number }[];
+  openingSaved?: number;
+  protect?: boolean;
+  accountId?: string;
   id: string;
   name: string;
   targetCents: number;
@@ -123,10 +166,24 @@ export interface InvestmentData {
   operations: InvestmentOperation[];
 }
 
+export interface FreeSnapshot {
+  date: string;
+  until: string;
+  balance: number;
+  bills: number;
+  invoices: number;
+  transfers: number;
+  margin: number;
+  protectedCents: number;
+}
+
 export interface FinanceData {
+  previousFree?: FreeSnapshot;
   schemaVersion: 1;
   finanAI?: FinanAIState;
   transactions: Transaction[];
+  paused?: Transaction[];
+  rules?: SeriesRule[];
   categories: Category[];
   accounts: BankAccount[];
   cards: CreditCard[];
@@ -138,6 +195,7 @@ export interface FinanceData {
   settings: {
     name: string;
     monthlyBudgetCents: number;
+    planning?: Planning;
     hideAmounts: boolean;
     monthlySalaryCents: number;
     salaryDay: number;

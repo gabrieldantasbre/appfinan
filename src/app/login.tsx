@@ -7,6 +7,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BrandMark } from "../components/BrandMark";
+import { LoadingBars } from "../components/Motion";
 import { Icon } from "../components/ui";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, normalizeEmail, validNewPassword } from "../lib/auth-validation";
 import { currency } from "../lib/finance";
@@ -221,10 +222,10 @@ export default function LoginScreen() {
                   {auth.connectionError && !feedback && <Text accessibilityRole="alert" style={styles.feedback}>{auth.connectionError}</Text>}
                   <Pressable accessibilityRole="button"
                     accessibilityLabel={mode === "login" ? "Entrar" : mode === "register" ? "Cadastrar" : "Redefinir senha"}
-                    accessibilityState={{ busy, disabled: busy }} disabled={busy} onPress={() => void submit()}
-                    style={({ pressed }) => [styles.primaryButton, (pressed || busy) && styles.pressed]}>
+                    aria-busy={busy} disabled={busy} onPress={() => void submit()}
+                    style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
                     <Text style={styles.primaryLabel}>{busy ? "Aguarde…" : mode === "login" ? "Entrar" : mode === "register" ? "Cadastrar" : "Redefinir senha"}</Text>
-                    <View style={styles.enterArrow}><Icon name="arrow-forward" color={colors.background} size={21} /></View>
+                    <View style={styles.enterArrow}>{busy ? <LoadingBars color={colors.background} /> : <Icon name="arrow-forward" color={colors.background} size={21} />}</View>
                   </Pressable>
                 </View>}
                 {mode === "login" && <View style={styles.social}>

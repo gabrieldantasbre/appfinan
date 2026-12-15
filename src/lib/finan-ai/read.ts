@@ -2,9 +2,10 @@ import type { FinanceData, Transaction } from "../../types";
 import { accountBalances, filterLaunches, generalBalance, getBank } from "../accounts.ts";
 import { categoryLabel, isCategoryArchived } from "../categories.ts";
 import { dateInMonth, isISODate, shiftDate, shiftMonth } from "../dates.ts";
-import { MAX_CENTS, MAX_OCCURRENCES, categoryTotals, displayDate, monthLabel, summarize, transactionsForMonth } from "../finance.ts";
+import { MAX_CENTS, MAX_OCCURRENCES, installmentAmount, categoryTotals, displayDate, monthLabel, summarize, transactionsForMonth } from "../finance.ts";
 import { goalProgress, investmentPortfolio } from "../investments.ts";
 import { normalizeAiText, type AiIntent } from "./intent.ts";
+import type { AiCard } from "./types.ts";
 
 export const READ_TOOLS = {
   get_balance: { label: "Saldos registrados", permission: "balance" },
@@ -38,7 +39,7 @@ type ReadContext = { data: FinanceData; today: string; month: string };
 
 export type ReadRow = { label: string; value?: string; cents?: number };
 export type ReadChart = { title: string; bars: { label: string; cents: number; tone: "green" | "red" | "purple" }[] };
-export type ReadResult = { title: string; text: string; rows?: ReadRow[]; chart?: ReadChart };
+export type ReadResult = AiCard & { chart?: ReadChart; contextMonth?: string };
 
 const MAX_ROWS = 10;
 
@@ -98,16 +99,19 @@ function balanceResult(data: FinanceData, today: string, month: string | undefin
     if (!matches.length) return { text: "Não encontrei essa conta. Confira o nome exibido em Contas." };
     if (matches.length > 1) return { text: "Encontrei mais de uma conta. Diga o nome completo da conta que você quer consultar.",
       rows: matches.slice(0, MAX_ROWS).map((account) => ({ label: account.name })) };
-    return { text: source, rows: [{ label: matches[0].name, cents: balances.get(matches[0].id) ?? 0 }] };
+    const cents = balances.get(matches[0].id) ?? 0;
+    return { text: source, summary:{before:"O saldo dessa conta é de ",cents,after:"."}, rows: [{ label: matches[0].name, cents }] };
   }
   if (!data.accounts.some((account) => account.includeInTotal)) {
     return { text: "Nenhuma conta está incluída no saldo geral. Você pode consultar uma conta pelo nome." };
   }
+  const cents = generalBalance(data.accounts, balances);
   return { text: `${source} Considera as contas incluídas no saldo geral.`,
-    rows: [{ label: "Saldo geral registrado", cents: generalBalance(data.accounts, balances) }] };
+    summary:{before:"Somando as contas incluídas, seu saldo é de ",cents,after:"."},
+    rows: [{ label: "Saldo geral registrado", cents }] };
 }
 
-function invoicesResult(data: FinanceData, today: string, month: string, next: boolean): Omit<ReadResult, "title"> {
+function invoicesResult(data: FinanceData, today: string, month: string, next: boolean, details = false): Omit<ReadResult, "title"> {
   const names = new Map(data.cards.map((card) => [card.id, card.name]));
   const grouped = new Map<string, { date: string; name: string; pending: number; paid: number }>();
   for (const item of data.transactions) {
@@ -122,15 +126,61 @@ function invoicesResult(data: FinanceData, today: string, month: string, next: b
   let invoices = [...grouped.values()].sort((a, b) => a.date.localeCompare(b.date));
   if (next && invoices.length) invoices = invoices.filter((invoice) => invoice.date === invoices[0].date);
   if (!invoices.length) return { text: next ? "Não há fatura pendente com vencimento de hoje em diante nos lançamentos cadastrados."
-    : "Nenhuma fatura com vencimento cadastrado aparece no mês consultado." };
+    : "Não encontrei faturas com vencimento em " + monthLabel(month) + "." };
 
+  const pending = invoices.reduce((sum,i) => sum+i.pending,0);
+  const contextMonth = invoices[0].date.slice(0,7);
+  if (details) {
+    const items = data.transactions.filter(t => t.type === "expense" && t.cardId && t.invoiceDate &&
+      (next ? t.invoiceDate === invoices[0].date && t.status === "pending" : t.invoiceDate.startsWith(month)))
+      .sort((a,b) => b.amountCents-a.amountCents);
+    return {contextMonth,text:"Separei as compras por valor. As datas são os vencimentos das faturas." +
+      (items.length > MAX_ROWS ? " Mostro as dez maiores aqui." : ""),
+      rows:items.slice(0,MAX_ROWS).map(t => ({
+        label:[t.description,t.occurrence?.kind === "installment" && t.occurrence.number + "/" + t.occurrence.count,
+          names.get(t.cardId!),displayDate(t.invoiceDate!),t.status === "pending" ? "a pagar" : "paga"].filter(Boolean).join(" · "),
+        cents:t.amountCents,
+      }))};
+  }
   return {
+    contextMonth,
+    summary:pending ? {before:"Ainda falta pagar ",cents:pending,after:next ? " no próximo vencimento." : " nas faturas de " + monthLabel(month) + "."}
+      : {before:"Você já pagou ",cents:invoices.reduce((sum,i) => sum+i.paid,0),after:" e não há pendências nessas faturas."},
     text: next ? "As próximas faturas abaixo mostram o que está pendente no vencimento mais próximo registrado no Finan."
       : `Faturas com vencimento em ${monthLabel(month)}. Quando há compras pendentes, o valor exibido é o que falta pagar.`,
     rows: invoices.slice(0, MAX_ROWS).map(({ date, name, pending, paid }) => ({
       label: `${name} · ${displayDate(date)} · ${pending > 0 ? "a pagar" : "paga"}`, cents: pending || paid,
     })),
   };
+}
+
+function filteredSpending(data: FinanceData, items: Transaction[], month: string, today: string,
+  query?: string, details?: boolean): ReadResult {
+  const period = monthLabel(month);
+  const key = normalizeAiText(query ?? "");
+  const categories = key ? data.categories.filter(c => c.type === "expense" &&
+    [c.label,categoryLabel(c,data.categories)].some(name => normalizeAiText(name) === key)) : [];
+  if (categories.length > 1) return {title:"Qual categoria?",text:"Encontrei categorias com o mesmo nome. Pode informar o nome completo, incluindo a categoria principal?"};
+  const category = categories[0];
+  const match = (t: Transaction) => t.type === "expense" &&
+    (!key || (category ? t.category === category.id : normalizeAiText(t.description).includes(key)));
+  const expenses = items.filter(match).sort((a,b) => b.amountCents-a.amountCents);
+  const title = category ? categoryLabel(category,data.categories) : key ? "Gastos por descrição" : "Detalhes dos gastos";
+  if (!expenses.length && key && !category) return {title,
+    text:"Não encontrei essa categoria nem uma despesa com essa descrição em " + period + ". Como ela aparece no seu extrato?"};
+  const sum = (list: Transaction[]) => list.reduce((s,t) => s+t.amountCents,0);
+  const total = sum(expenses);
+  const previous = shiftMonth(month,-1);
+  const prior = isISODate(previous + "-01") ? transactionsForMonth(data,previous,today).filter(match) : [];
+  const rows: ReadRow[] = [{label:period,cents:total}];
+  if (prior.length) rows.push({label:monthLabel(previous),cents:sum(prior)});
+  const show = details || !category;
+  const limit = MAX_ROWS - rows.length;
+  if (show) rows.push(...transactionRows(expenses.slice(0,limit)));
+  return {title,summary:{before:"Em " + period + ", esses gastos somam ",cents:total,after:"."},
+    text:(category ? "Usei a categoria selecionada." : key ? "Procurei esse termo na descrição dos lançamentos." : "Separei as despesas por valor.") +
+      " Incluí despesas pagas e pendentes no mês da cobrança." + (show && expenses.length > limit ? " Mostro os " + limit + " maiores gastos." : ""),
+    rows};
 }
 
 function comparableMonths({ data, today, month }: ReadContext) {
@@ -254,19 +304,29 @@ export function runReadTool(intent: ReadIntent, { data, today, month: selectedMo
       !Number.isInteger(installments) || installments < 1 || installments > MAX_OCCURRENCES || installments > amountCents) {
       return { title, text: "Revise o valor total e a quantidade de parcelas." };
     }
-    const first = Math.ceil(amountCents / installments);
+    const first = installmentAmount(amountCents, installments, 0);
+    const summary = {before:installments > 1 ? "Em " + installments + "x, a primeira parcela fica em " : "À vista, a compra custa ",
+      cents:first,after:". Considerei a primeira cobrança em " + period + "."};
     const items = transactionsForMonth(data, month, today);
     const rows: ReadRow[] = [{ label: "Valor total informado", cents: amountCents }];
     if (installments > 1) {
       rows.push({ label: "Número de parcelas", value: String(installments) }, { label: "Primeira parcela estimada", cents: first });
     }
     if (!items.some((item) => item.type !== "transfer")) {
-      return { title, text: `Cenário a partir de ${period}, com parcelas arredondadas em centavos. Faltam lançamentos para estimar o efeito no resultado do mês.`, rows };
+      return { title, summary, text:"Ainda faltam lançamentos para estimar quanto sobraria no mês da compra.", rows };
     }
     const { projected } = summarize(items);
+    for (let index = 1; index < Math.min(installments, MAX_ROWS - 4); index++) {
+      const next = shiftMonth(month,index);
+      if (next > "2100-12") break;
+      const scheduled = transactionsForMonth(data,next,today);
+      const cost = installmentAmount(amountCents,installments,index);
+      if (scheduled.some(t => t.type !== "transfer")) rows.push({ label: next + " · resultado com parcela", cents:summarize(scheduled).projected-cost });
+      else rows.push({label:next + " · parcela (sem outros dados)",cents:cost});
+    }
     rows.push({ label: "Resultado previsto antes da compra", cents: projected },
       { label: "Resultado estimado com a compra", cents: projected - first });
-    return { title, text: `Estimativa para ${period}. Ela considera os lançamentos registrados e desconta ${installments > 1 ? "a primeira parcela" : "o valor total"} nesse mês. As demais parcelas ficam fora desse cálculo.`, rows };
+    return { title, summary, text:"Usei o total informado, sem juros adicionais. Para escolher o cartão e o vencimento, use Posso comprar? na tela inicial.", rows };
   }
   if (intent.tool === "get_balance") return { title, ...balanceResult(data, today, intent.month, intent.query?.trim()) };
   if (intent.tool === "get_accounts") return {
@@ -281,7 +341,7 @@ export function runReadTool(intent: ReadIntent, { data, today, month: selectedMo
       label: `${card.name} · fecha dia ${card.closingDay} · vence dia ${card.dueDay}`, cents: card.limitCents,
     })),
   };
-  if (intent.tool === "get_invoices") return { title, ...invoicesResult(data, today, month, intent.query === "next") };
+  if (intent.tool === "get_invoices") return { title, ...invoicesResult(data, today, month, intent.query === "next", intent.details) };
   if (intent.tool === "get_categories") {
     const active = data.categories.filter((category) => !isCategoryArchived(category, data.categories));
     return { title, text: active.length > MAX_ROWS ? "Primeiras categorias ativas. Veja a lista completa em Categorias." : "Categorias ativas.",
@@ -326,7 +386,9 @@ export function runReadTool(intent: ReadIntent, { data, today, month: selectedMo
       .filter((item) => item.type === "expense" && item.status === "pending" && item.paymentMethod !== "credit" &&
         (intent.month || (item.date >= today && item.date <= through)))
       .sort((a, b) => a.date.localeCompare(b.date));
-    return { title, text: items.length ? `Despesas pendentes ${intent.month ? `em ${period}` : "nos próximos 30 dias"}. Faturas podem ser consultadas separadamente.`
+    return { title, summary:items.length ? {before:"Fora do cartão, ainda falta pagar ",cents:items.reduce((sum,t) => sum+t.amountCents,0),
+      after:intent.month ? " em " + period + "." : " nos próximos 30 dias."} : undefined,
+      text: items.length ? `Despesas pendentes ${intent.month ? `em ${period}` : "nos próximos 30 dias"}. Faturas podem ser consultadas separadamente.`
       : "Nenhuma despesa pendente fora do cartão no período consultado.", rows: transactionRows(items) };
   }
   const context = { data, today, month };
@@ -346,6 +408,9 @@ export function runReadTool(intent: ReadIntent, { data, today, month: selectedMo
   }
 
   const items = transactionsForMonth(data, month, today);
+  if (intent.tool === "analyze_expenses" && (intent.query || intent.details)) {
+    return filteredSpending(data,items,month,today,intent.query,intent.details);
+  }
   if (intent.tool === "get_transactions") {
     const text = items.length > MAX_ROWS ? `Lançamentos mais recentes de ${period}. Consulte Lançamentos para ver os demais.`
       : items.length ? `Lançamentos de ${period}.` : `Nenhum lançamento registrado em ${period}.`;
@@ -367,14 +432,17 @@ export function runReadTool(intent: ReadIntent, { data, today, month: selectedMo
   }
   if (intent.tool === "analyze_expenses") {
     const categories = categoryTotals(items, data.categories);
-    return { title, text: `Despesas pagas e pendentes em ${period}. Compras no cartão entram no mês da fatura.`, rows: [
+    return { title, summary:{before:"Suas despesas de " + period + " somam ",cents:totals.expense + totals.pendingExpense,
+      after:categories.length ? ". A categoria com maior gasto foi " + categories[0].label + "." : "."},
+      text: "Somei gastos pagos e pendentes. Compras no cartão entram no mês da fatura.", rows: [
       { label: "Despesas pagas", cents: totals.expense },
       { label: "Despesas pendentes", cents: totals.pendingExpense },
       ...categories.slice(0, MAX_ROWS - 2).map((category) => ({ label: category.label, cents: category.total })),
     ] };
   }
   if (intent.tool === "analyze_income") return {
-    title, text: `Receitas registradas em ${period}, incluindo o salário programado quando configurado.`, rows: [
+    title, summary:{before:"Você recebeu ",cents:totals.income,after:" em " + period + "."},
+    text: `Receitas registradas em ${period}, incluindo o salário programado quando configurado.`, rows: [
       { label: "Receitas recebidas", cents: totals.income },
       { label: "Receitas pendentes", cents: totals.pendingIncome },
     ],
@@ -395,5 +463,10 @@ export function runReadTool(intent: ReadIntent, { data, today, month: selectedMo
     rows.push(...categoryTotals(items, data.categories).slice(0, MAX_ROWS - rows.length)
       .map((category) => ({ label: `Despesas · ${category.label}`, cents: category.total })));
   }
-  return { title, text: `Resultado de ${period} com os lançamentos registrados. A projeção usa os recebimentos e pagamentos pendentes do mês.`, rows };
+  const forecast = intent.tool === "forecast_balance" || month > today.slice(0,7);
+  const result = forecast ? totals.projected : totals.balance;
+  const before = forecast ? "A previsão para " + period + " é de " : "Em " + period + ", " +
+    (result < 0 ? "as despesas pagas superaram as entradas em " : "sobraram ");
+  return { title, summary:{before,cents:forecast ? result : Math.abs(result),after:forecast ? " de resultado no mês." : " considerando o que já entrou e saiu."},
+    text: `Resultado de ${period} com os lançamentos registrados. A projeção usa os recebimentos e pagamentos pendentes do mês.`, rows };
 }

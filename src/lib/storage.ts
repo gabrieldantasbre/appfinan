@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import type { FinanceData } from "../types";
+import { readCheckpoint, writeCheckpoint } from "./checkpoint";
 import { financeStorageKey } from "./auth-validation";
 import { decodeData, emptyData } from "./finance";
 
@@ -14,16 +15,17 @@ export function isEmptyProfile(data: FinanceData) {
 }
 
 export async function loadData(profileId?: string): Promise<FinanceData> {
-  const value = await AsyncStorage.getItem(financeStorageKey(profileId));
-  return value === null ? emptyData() : decodeData(JSON.parse(value), true);
+  return readCheckpoint(AsyncStorage, financeStorageKey(profileId));
 }
 
 export async function persistData(data: FinanceData, profileId?: string) {
-  await AsyncStorage.setItem(financeStorageKey(profileId), JSON.stringify(decodeData(data, true)));
+  await writeCheckpoint(AsyncStorage, financeStorageKey(profileId), data);
 }
 
-export function eraseData(profileId?: string) {
-  return AsyncStorage.removeItem(financeStorageKey(profileId));
+export async function eraseData(profileId?: string) {
+  const key = financeStorageKey(profileId);
+  await AsyncStorage.removeItem(key + "/checkpoint");
+  await AsyncStorage.removeItem(key);
 }
 
 export async function canImportLegacy(profileId: string) {

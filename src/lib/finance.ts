@@ -1,10 +1,12 @@
-import type { Appointment, CreditCard, FinanceData, InvestmentData, InvestmentOperation, LaunchOccurrence, LaunchPlan, ReminderPreferences, Transaction, TransactionType } from "../types";
+import type { Appointment, CreditCard, FinanceData, FirstInvoice, InvestmentData, InvestmentOperation, LaunchOccurrence, LaunchPlan, ReminderPreferences, Transaction, TransactionType } from "../types";
+import { goalOptions } from "./goals.ts";
+import { frequencies, alertOptions, decodeSnapshot, decodePlanning, decodeRules } from "./preferences.ts";
 import { accountIcons, banks } from "./accounts.ts";
 import { isActivityArea, type ActivityRecord } from "./activity.ts";
 import { appointmentOccursOn, isAppointmentRepeat, isAppointmentTime } from "./appointments.ts";
 import { isBillingDay, isCardIcon } from "./cards.ts";
 import { categoryIcons, categoryLabel, defaultCategories, isCategoryIcon, type Category } from "./categories.ts";
-import { dateInMonth, isISODate, shiftMonth, todayISO } from "./dates.ts";
+import { dateInMonth, isISODate, shiftDate, shiftMonth, todayISO } from "./dates.ts";
 import { decodeFinanAIState } from "./finan-ai/storage.ts";
 import { investmentAmount, investmentPortfolio, investmentTransfers, isStockTicker } from "./investments.ts";
 
@@ -114,6 +116,16 @@ export function invoiceDueDate(purchaseDate: string, card: Pick<CreditCard, "clo
   return dateInMonth(dueMonth, card.dueDay);
 }
 
+// Parcelas mensais partem de uma única fatura. Cada vencimento usa o dia
+// original do cartão, mesmo depois de fevereiro ou de outro mês curto.
+export function installmentInvoiceDate(purchaseDate: string, card: Pick<CreditCard, "closingDay" | "dueDay">,
+  number: number, firstInvoice: FirstInvoice = "next") {
+  const firstMonth = firstInvoice === "closing"
+    ? invoiceDueDate(purchaseDate, card).slice(0, 7)
+    : shiftMonth(purchaseDate.slice(0, 7), 1);
+  return dateInMonth(shiftMonth(firstMonth, number - 1), card.dueDay);
+}
+
 export function withCardInvoice(transaction: Transaction, card: CreditCard, previous?: Transaction): Transaction {
   const invoiceDate = previous?.cardId === card.id && previous.date === transaction.date && previous.invoiceDate
     ? previous.invoiceDate : invoiceDueDate(transaction.date, card);
@@ -126,8 +138,16 @@ export function transactionMonth(item: Pick<Transaction, "date" | "paymentMethod
   return item.invoiceDate?.slice(0, 7) ?? (item.paymentMethod === "credit" ? shiftMonth(month, 1) : month);
 }
 
+export function scheduleDate(start: string, interval: LaunchPlan["interval"], index: number) {
+  if (interval === "weekly" || interval === "fortnightly") return shiftDate(start, index * (interval === "weekly" ? 7 : 15));
+  const step = { monthly: 1, quarterly: 3, semiannual: 6, yearly: 12 }[interval];
+  return dateInMonth(shiftMonth(start.slice(0, 7), index * step), Number(start.slice(8)));
+}
+
 export function launchDates(startDate: string, plan: LaunchPlan) {
   if (!isISODate(startDate)) throw new Error("Informe uma data inicial válida.");
+  if (plan.kind === "fixed" && plan.contractStart && (!isISODate(plan.contractStart) || plan.contractStart > startDate))
+    throw new Error("O início deve ser anterior ou igual ao primeiro vencimento.");
   if (plan.kind === "fixed" && (!isISODate(plan.endDate) || plan.endDate < startDate)) {
     throw new Error("A data final deve ser igual ou posterior à data inicial.");
   }
@@ -137,12 +157,10 @@ export function launchDates(startDate: string, plan: LaunchPlan) {
   }
 
   const dates: string[] = [];
-  const [year, month, day] = startDate.split("-").map(Number);
+
   for (let index = 0; index < MAX_OCCURRENCES + 1; index++) {
     if (plan.kind === "installment" && index === plan.count) break;
-    const date = plan.interval === "monthly"
-      ? dateInMonth(shiftMonth(startDate.slice(0, 7), index), day)
-      : todayISO(new Date(year, month - 1, day + index * (plan.interval === "weekly" ? 7 : 15)));
+    const date = scheduleDate(startDate, plan.interval, index);
     if (plan.kind === "fixed" && date > plan.endDate) break;
     if (!isISODate(date)) throw new Error("A última data do lançamento deve ficar até 31/12/2100.");
     if (index === MAX_OCCURRENCES) {
@@ -151,6 +169,10 @@ export function launchDates(startDate: string, plan: LaunchPlan) {
     dates.push(date);
   }
   return dates;
+}
+
+export function installmentAmount(total: number, count: number, index: number) {
+  return Math.floor(total / count) + (index < total % count ? 1 : 0);
 }
 
 export function scheduledTransactions(transaction: Transaction, plan: LaunchPlan, seriesId: string, card?: CreditCard) {
@@ -165,23 +187,34 @@ export function scheduledTransactions(transaction: Transaction, plan: LaunchPlan
     ? Math.floor(transaction.amountCents / dates.length)
     : transaction.amountCents;
   if (base < 1) throw new Error("O valor total deve permitir pelo menos R$ 0,01 por parcela.");
-  const extraCents = plan.kind === "installment" ? transaction.amountCents % dates.length : 0;
   const entries = dates.map((date, index): Transaction => ({
     ...transaction,
     date,
     id: index === 0 ? transaction.id : `${seriesId}:${index + 1}`,
-    amountCents: base + (index < extraCents ? 1 : 0),
+    amountCents: plan.kind === "installment" ? installmentAmount(transaction.amountCents, dates.length, index) : base,
     status: index === 0 ? transaction.status : "pending",
     occurrence: { seriesId, kind: plan.kind, number: index + 1, count: dates.length,
+      ...(plan.kind === "fixed" ? { frequency:plan.interval, contractStart:plan.contractStart ?? transaction.date } : {}),
       ...(card && plan.kind === "installment" ? { startDate: transaction.date } : {}) },
   }));
-  return card ? entries.map((entry) => withCardInvoice(entry, card)) : entries;
+  if (!card) return entries;
+  if (plan.kind !== "installment" || plan.interval !== "monthly") {
+    return entries.map((entry) => withCardInvoice(entry, card));
+  }
+  if (installmentInvoiceDate(transaction.date, card, entries.length, plan.firstInvoice) > "2100-12-31") {
+    throw new Error("A última fatura deve ficar até dezembro de 2100.");
+  }
+  return entries.map((entry, index) => ({
+    ...entry,
+    cardId: card.id,
+    invoiceDate: installmentInvoiceDate(transaction.date, card, index + 1, plan.firstInvoice),
+  }));
 }
 
 export function occurrenceLabel(item: Transaction) {
   if (!item.occurrence) return null;
   const { kind, number, count } = item.occurrence;
-  return kind === "fixed" ? `Fixo · ${number}/${count}` : `Parcela ${number}/${count}`;
+  return kind === "fixed" ? `Fixo · ${number}` : `Parcela ${number}/${count}`;
 }
 
 export function isFuturePendingOccurrence(item: Transaction, selected: Transaction) {
@@ -431,10 +464,12 @@ function validOccurrence(value: unknown): value is LaunchOccurrence {
   return isRecord(value) &&
     validText(value.seriesId, 80) &&
     (value.kind === "fixed" || value.kind === "installment") &&
+    (value.contractStart === undefined || (value.kind === "fixed" && typeof value.contractStart === "string" && isISODate(value.contractStart))) &&
+    (value.frequency === undefined || (value.kind === "fixed" && typeof value.frequency === "string" && Object.hasOwn(frequencies,value.frequency))) &&
     (value.startDate === undefined ||
       (value.kind === "installment" && typeof value.startDate === "string" && isISODate(value.startDate))) &&
     typeof value.count === "number" && Number.isInteger(value.count) &&
-    value.count >= (value.kind === "installment" ? 2 : 1) && value.count <= MAX_OCCURRENCES &&
+    value.count >= (value.kind === "installment" ? 2 : 1) && value.count <= (value.kind === "fixed" ? 11000 : MAX_OCCURRENCES) &&
     typeof value.number === "number" && Number.isInteger(value.number) &&
     value.number >= 1 && value.number <= value.count;
 }
@@ -594,7 +629,12 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
   )
     throw invalid();
   const ids = new Set<string>();
-  const transactions = value.transactions.map((item): Transaction => {
+  const rawPaused = value.paused === undefined ? [] : value.paused;
+  const rawRules = value.rules === undefined ? [] : value.rules;
+  if (!Array.isArray(rawPaused) || !Array.isArray(rawRules) ||
+    value.transactions.length + rawPaused.length + rawRules.length > 50_000) throw invalid();
+  const slots = new Set<string>();
+  const decoded = [...value.transactions, ...rawPaused, ...rawRules.map(r => r?.template)].map((item): Transaction => {
     if (
       !isRecord(item) ||
       !validText(item.id, 100) ||
@@ -605,6 +645,7 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
       typeof item.date !== "string" ||
       !isISODate(item.date) ||
       (item.type !== "income" && item.type !== "expense" && item.type !== "transfer") ||
+      (item.paidOn !== undefined && (item.status !== "paid" || typeof item.paidOn !== "string" || !isISODate(item.paidOn))) ||
       (item.status !== "paid" && item.status !== "pending") ||
       (item.paymentMethod !== undefined &&
         (item.paymentMethod !== "credit" || item.type !== "expense")) ||
@@ -631,8 +672,14 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
         (typeof item.category !== "string" || categoryById.get(item.category)?.type !== item.type))
     )
       throw invalid();
+    if (validOccurrence(item.occurrence)) {
+      const key = item.occurrence.seriesId + ":" + item.occurrence.number;
+      if (slots.has(key)) throw invalid();
+      slots.add(key);
+    }
     ids.add(item.id);
     return {
+      ...(typeof item.paidOn === "string" ? { paidOn: item.paidOn } : {}),
       id: item.id,
       description: item.description.trim(),
       amountCents: item.amountCents,
@@ -651,12 +698,18 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
         kind: item.occurrence.kind,
         number: item.occurrence.number,
         count: item.occurrence.count,
+        ...(item.occurrence.contractStart ? { contractStart:item.occurrence.contractStart } : {}),
+        ...(item.occurrence.frequency ? { frequency:item.occurrence.frequency } : {}),
         ...(item.occurrence.startDate ? { startDate: item.occurrence.startDate } : {}),
       } } : {}),
       ...(Array.isArray(item.tags) ? { tags: item.tags.map((tag) => (tag as string).trim()) } : {}),
       ...(typeof item.note === "string" ? { note: item.note.trim() } : {}),
     };
   });
+  const transactions = decoded.slice(0, value.transactions.length);
+  const paused = decoded.slice(value.transactions.length, value.transactions.length + rawPaused.length);
+  if (paused.some(t => t.occurrence?.kind !== "fixed" || t.status !== "pending")) throw invalid();
+  const rules = decodeRules(rawRules, decoded.slice(transactions.length + paused.length), invalid);
   ids.clear();
   const goals = value.goals.map((item) => {
     if (
@@ -667,6 +720,8 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
       !isCents(item.targetCents) ||
       item.targetCents === 0 ||
       !isCents(item.savedCents) ||
+      (item.protect !== undefined && typeof item.protect !== "boolean") ||
+      (item.accountId !== undefined && (typeof item.accountId !== "string" || !accountIds.has(item.accountId))) ||
       item.savedCents > item.targetCents
     )
       throw invalid();
@@ -674,6 +729,9 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
     return {
       id: item.id,
       name: item.name.trim(),
+      ...goalOptions(item, invalid),
+      ...(item.protect !== undefined ? { protect: item.protect } : {}),
+      ...(item.accountId !== undefined ? { accountId: item.accountId } : {}),
       targetCents: item.targetCents,
       savedCents: item.savedCents,
     };
@@ -683,8 +741,11 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
   if (!Array.isArray(rawTags) || !rawTags.every((tag) => validText(tag, 24))) throw invalid();
   return {
     schemaVersion: 1,
+    ...(value.previousFree !== undefined ? { previousFree:decodeSnapshot(value.previousFree, invalid) } : {}),
     ...(finanAI ? { finanAI } : {}),
     transactions,
+    ...(rules.length ? { rules } : {}),
+    ...(paused.length ? { paused } : {}),
     categories,
     accounts,
     cards,
@@ -694,6 +755,7 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
     activity: decodeActivity(value.activity, invalid),
     savedTags: [...new Set(rawTags.map((tag: string) => tag.trim()))],
     settings: {
+      ...(settings.planning !== undefined ? { planning: decodePlanning(settings.planning, categoryById, invalid) } : {}),
       name: settings.name.trim(),
       monthlyBudgetCents: settings.monthlyBudgetCents,
       hideAmounts: settings.hideAmounts,
@@ -706,6 +768,7 @@ export function decodeData(value: unknown, includeFinanAI = false): FinanceData 
       launchPeriod,
       dailyBalance,
       reminders: {
+        ...alertOptions(reminders, invalid),
         appointments: reminders.appointments,
         payments: reminders.payments,
         appointmentMinutes: reminders.appointmentMinutes,

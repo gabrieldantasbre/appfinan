@@ -67,7 +67,8 @@ export function OverviewAccounts() {
 
 export function OverviewCards({ pending }: { pending: number }) {
   const { c, d } = useLedgerTheme();
-  const { data, money } = useFinance();
+  const { data, money, month, cardsOverview } = useFinance();
+  const { totals, unassigned } = cardsOverview;
   return (
     <View style={d.panel}>
       <Text accessibilityRole="header" style={d.heading}>Cartões de crédito</Text>
@@ -97,15 +98,23 @@ export function OverviewCards({ pending }: { pending: number }) {
       )}
       {pending > 0 && (
         <Pressable accessibilityRole="button" accessibilityLabel="Ver lançamentos de cartão de crédito"
-          onPress={() => router.push({ pathname: "/transactions", params: { transactionType: "credit" } })}
+          onPress={() => router.navigate({ pathname: "/transactions", params: { transactionType: "credit", periodMonth: month } })}
           style={({ pressed }) => [d.between, { minHeight: 44, borderTopColor: c.line, borderTopWidth: 1, opacity: pressed ? 0.7 : 1 }]}>
           <Text style={d.muted}>Compras pendentes na fatura do mês</Text>
           <Text style={[d.body, d.number, { color: c.purple, fontWeight: "600" }]}>{money(pending)}</Text>
         </Pressable>
       )}
+      {data.cards.length > 0 && (
+        <View style={d.between}>
+          <Text style={d.muted}>Limite disponível somado</Text>
+          <Text style={[d.body, d.number, { color: c.green, fontWeight: "600" }]}>{money(totals.availableCents)}</Text>
+        </View>
+      )}
       <View style={d.between}>
         <OverviewAction label="Adicionar cartão" icon="add-circle-outline" onPress={() => router.push("/card")} />
-        {data.cards.length > 0 && <OverviewAction label="Ver cartões" icon="card-outline" onPress={() => router.push("/cards")} />}
+        {(data.cards.length > 0 || unassigned.currentSpentCents > 0 || unassigned.nextDueCents > 0 || unassigned.nextPaidCents > 0) && (
+          <OverviewAction label="Visão dos cartões" icon="card-outline" onPress={() => router.navigate("/cards")} />
+        )}
       </View>
     </View>
   );
